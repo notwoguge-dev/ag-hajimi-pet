@@ -567,7 +567,6 @@
 
   function updateFormChrome() {
     document.documentElement.setAttribute('data-form', activeForm);
-    const meta = FORMS_META[activeForm] || {};
     const modeTag = sourceMode === 'auto' ? '自动' : '锁定';
     const isAgPriority = sourceMode === 'auto' && activeForm === 'antigravity' && isConflictActive;
     const badgeText = isAgPriority
@@ -586,25 +585,6 @@
             ? '当前：锁定 Codex 形态（点击切换为锁定 AG 形态）'
             : '当前：锁定 AG 形态（点击恢复自动联动）';
       brandBtn.title = hint;
-    }
-    const miniPill = $('mini-drag-pill');
-    if (miniPill) {
-      miniPill.textContent = isAgPriority
-        ? '⠿ AG·优先'
-        : (meta.miniLabel || (activeForm === 'codex' ? '⚡ Codex' : '⠿ 哈基米'));
-    }
-    const miniFormBtn = $('btn-form-mini');
-    if (miniFormBtn) {
-      if (sourceMode === 'auto') {
-        miniFormBtn.textContent = '🔄';
-        miniFormBtn.title = '自动联动中（同时工作时优先 AG）· 点击锁定 Codex';
-      } else if (sourceMode === 'codex') {
-        miniFormBtn.textContent = '⚡';
-        miniFormBtn.title = '已锁定 Codex 形态 · 点击锁定 AG';
-      } else {
-        miniFormBtn.textContent = '✦';
-        miniFormBtn.title = '已锁定 Antigravity 形态 · 点击恢复自动联动';
-      }
     }
     updateStageBatchBadge();
   }
@@ -668,7 +648,7 @@
 
     SFX.transform();
     if (target === 'codex') {
-      spawnCanvasParticles('⚡', '#10B981', 7, 'up');
+      spawnCanvasParticles('⚡', '#A78BFA', 7, 'up');
       spawnCanvasParticles('✨', '#FFC845', 6, 'up');
     } else {
       spawnCanvasParticles('🪄', '#FF4DA6', 6, 'up');
@@ -838,11 +818,6 @@
     $('btn-sfx').textContent = SFX.isEnabled() ? '🔊' : '🔇';
     $('btn-pin').classList.toggle('pinned', alwaysOnTop);
     $('btn-pin').title = alwaysOnTop ? '已始终置顶（点击取消）' : '未置顶（点击开启置顶）';
-    const miniPin = $('btn-pin-mini');
-    if (miniPin) {
-      miniPin.classList.toggle('pinned', alwaysOnTop);
-      miniPin.title = alwaysOnTop ? '已始终置顶（点击取消）' : '未置顶（点击开启置顶）';
-    }
     fullShell.classList.toggle('hidden', miniMode || zeroGMode);
     miniView.classList.toggle('hidden', !miniMode || zeroGMode);
   }
@@ -970,7 +945,7 @@
   function drawSpriteOnCanvas(ctx, w, h, frameCanvas, extraRot = 0, filter = '', renderOpts = null) {
     ctx.clearRect(0, 0, w, h);
     ctx.save();
-    ctx.fillStyle = activeForm === 'codex' ? 'rgba(16, 185, 129, 0.28)' : 'rgba(45, 27, 84, 0.16)';
+    ctx.fillStyle = 'rgba(45, 27, 84, 0.16)';
     ctx.beginPath();
     ctx.ellipse(w / 2, h - 18, w * 0.28, 9, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -985,7 +960,7 @@
       const ringProgress = useProc ? Math.max(0, (trP - 0.42) / 0.58) : (1 - morphTime);
       const ringAlpha = useProc ? Math.max(0, (1 - ringProgress) * 0.85) : Math.max(0, morphTime * 0.85);
       ctx.globalAlpha = ringAlpha;
-      ctx.strokeStyle = activeForm === 'codex' ? '#10B981' : '#FF4DA6';
+      ctx.strokeStyle = activeForm === 'codex' ? '#A78BFA' : '#FF4DA6';
       ctx.lineWidth = Math.max(2, (1 - ringProgress) * 8);
       ctx.beginPath();
       ctx.arc(w / 2, h / 2, w * (0.18 + ringProgress * 0.34), 0, Math.PI * 2);
@@ -1020,8 +995,8 @@
     ctx.translate(w / 2 + wandOffset.x + jx, h - 14 + dy + wandOffset.y + jy);
     ctx.rotate(wandOffset.rot + extraRot);
     ctx.scale(sx, sy);
-    ctx.shadowColor = activeForm === 'codex' ? 'rgba(16, 185, 129, 0.36)' : 'rgba(45, 27, 84, 0.28)';
-    ctx.shadowBlur = activeForm === 'codex' ? 12 : 8;
+    ctx.shadowColor = 'rgba(45, 27, 84, 0.28)';
+    ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 4;
     if (frameCanvas) {
       const drawSize = w * 0.92;
@@ -1038,7 +1013,7 @@
       ctx.globalAlpha = Math.max(0, Math.min(1, flashAlpha));
       const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, w * 0.44);
       grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-      grad.addColorStop(0.45, activeForm === 'codex' ? 'rgba(16, 185, 129, 0.72)' : 'rgba(255, 77, 166, 0.72)');
+      grad.addColorStop(0.45, activeForm === 'codex' ? 'rgba(167, 139, 250, 0.72)' : 'rgba(255, 77, 166, 0.72)');
       grad.addColorStop(1, 'rgba(255, 200, 69, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -1214,8 +1189,42 @@
     if (e.target.closest('button')) return;
     if (!wandMode) doPet();
   });
-  miniCanvasWrap.addEventListener('click', () => doPet());
-  miniCanvasWrap.addEventListener('dblclick', () => toggleMini(false));
+  // Distinguish a drag from the existing click and double-click interactions.
+  let miniDrag = null;
+  let suppressMiniClick = false;
+  miniCanvasWrap.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    suppressMiniClick = false;
+    miniDrag = {
+      pointerId: e.pointerId,
+      screenX: e.screenX,
+      screenY: e.screenY,
+      offset: { x: e.clientX, y: e.clientY },
+      moved: false,
+    };
+    miniCanvasWrap.setPointerCapture(e.pointerId);
+  });
+  miniCanvasWrap.addEventListener('pointermove', (e) => {
+    if (!miniDrag || e.pointerId !== miniDrag.pointerId) return;
+    if (!miniDrag.moved) {
+      if (Math.hypot(e.screenX - miniDrag.screenX, e.screenY - miniDrag.screenY) < 5) return;
+      miniDrag.moved = true;
+      suppressMiniClick = true;
+      api.dragMini('start', miniDrag.offset);
+    } else {
+      api.dragMini('move');
+    }
+  });
+  function finishMiniDrag(e) {
+    if (!miniDrag || e.pointerId !== miniDrag.pointerId) return;
+    if (miniDrag.moved) api.dragMini('end');
+    miniDrag = null;
+  }
+  miniCanvasWrap.addEventListener('pointerup', finishMiniDrag);
+  miniCanvasWrap.addEventListener('pointercancel', finishMiniDrag);
+  miniCanvasWrap.addEventListener('lostpointercapture', finishMiniDrag);
+  miniCanvasWrap.addEventListener('click', () => { if (!suppressMiniClick) doPet(); });
+  miniCanvasWrap.addEventListener('dblclick', () => { if (!suppressMiniClick) toggleMini(false); });
 
   let lastRubX = null, rubDist = 0;
   hajimiPerch.addEventListener('mousemove', (e) => {
@@ -1451,7 +1460,6 @@
     showToast(alwaysOnTop ? '📌 已开启始终置顶' : '已取消置顶');
   }
   $('btn-pin').addEventListener('click', toggleTopmost);
-  $('btn-pin-mini').addEventListener('click', toggleTopmost);
   $('btn-hide').addEventListener('click', () => api.hide());
 
   async function cycleSourceMode() {
@@ -1550,8 +1558,6 @@
 
   const brandBadgeEl = $('brand-badge');
   if (brandBadgeEl) brandBadgeEl.addEventListener('click', cycleSourceMode);
-  const btnFormMiniEl = $('btn-form-mini');
-  if (btnFormMiniEl) btnFormMiniEl.addEventListener('click', cycleSourceMode);
   const btnTransformEl = $('btn-transform');
   if (btnTransformEl) btnTransformEl.addEventListener('click', triggerManualTransform);
 

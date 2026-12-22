@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('hajimiDesktop', {
   saveState: (patch) => ipcRenderer.invoke('hajimi:save-state', patch),
   setTopmost: (flag) => ipcRenderer.invoke('hajimi:set-topmost', flag),
   setMini: (flag) => ipcRenderer.invoke('hajimi:set-mini', flag),
+  dragMini: (phase, offset) => ipcRenderer.send('hajimi:drag-mini', phase, offset),
   setModal: (open) => ipcRenderer.invoke('hajimi:set-modal', open),
   setZeroG: (active) => ipcRenderer.invoke('hajimi:set-zerog', active),
   setClickThrough: (ignore) => ipcRenderer.send('hajimi:set-click-through', ignore),

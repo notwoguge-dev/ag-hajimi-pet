@@ -87,7 +87,7 @@ const VERIFY_FULL = process.argv.includes('--verify-full');
 const FULL_W = 524;
 const FULL_H = 426;
 const MINI_W = 280;
-const MINI_H = 296;
+const MINI_H = 264;
 const MODAL_W = 524;
 const MODAL_H = 660;
 
@@ -117,6 +117,7 @@ let isZeroG = false;
 let isModalOpen = false;
 let isMini = false;
 let isTopmost = true;
+let miniDragOffset = null;
 let dockedBounds = null;
 
 function applyTopmost(win, flag) {
@@ -983,6 +984,28 @@ ipcMain.handle('hajimi:save-form-sprite', (_e, payload) => {
 });
 ipcMain.handle('hajimi:set-topmost', (_e, flag) => { setTopmost(flag); return loadPetState().alwaysOnTop !== false; });
 ipcMain.handle('hajimi:set-mini', (_e, flag) => setMiniMode(flag));
+ipcMain.on('hajimi:drag-mini', (event, phase, offset) => {
+  if (!mainWin || mainWin.isDestroyed() || event.sender !== mainWin.webContents) return;
+  if (phase === 'end') {
+    if (miniDragOffset && isMini && !isZeroG && !isModalOpen) {
+      const b = mainWin.getBounds();
+      const pos = clampToWorkArea(b.x, b.y, b.width, b.height);
+      mainWin.setPosition(pos.x, pos.y);
+      savePetPatch(pos);
+    }
+    miniDragOffset = null;
+    return;
+  }
+  if (!isMini || isZeroG || isModalOpen) return;
+  if (phase === 'start') {
+    if (!Number.isFinite(offset?.x) || !Number.isFinite(offset?.y)) return;
+    miniDragOffset = offset;
+  }
+  if ((phase === 'start' || phase === 'move') && miniDragOffset) {
+    const cursor = screen.getCursorScreenPoint();
+    mainWin.setPosition(Math.round(cursor.x - miniDragOffset.x), Math.round(cursor.y - miniDragOffset.y));
+  }
+});
 ipcMain.handle('hajimi:set-modal', (_e, open) => { setModalExpanded(open); return true; });
 ipcMain.handle('hajimi:set-zerog', (_e, active) => setZeroG(active));
 ipcMain.on('hajimi:set-click-through', (_e, ignore) => {

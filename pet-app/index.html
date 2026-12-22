@@ -50,8 +50,8 @@
       --border: #10B981;
       --shadow: #041316;
       --pill-bg: rgba(16, 48, 56, 0.96);
-      --stage-bg: radial-gradient(circle at 50% 60%, rgba(16, 185, 129, 0.30) 0%, rgba(56, 189, 248, 0.18) 58%, rgba(8, 24, 32, 0.92) 100%);
-      --frame-glow: 4px 4px 0 #041316, 0 0 24px rgba(16, 185, 129, 0.42);
+      --stage-bg: radial-gradient(circle at 50% 60%, rgba(167, 139, 250, 0.16) 0%, rgba(56, 189, 248, 0.12) 58%, rgba(8, 24, 32, 0.92) 100%);
+      --frame-glow: 4px 4px 0 #041316, 0 8px 20px rgba(45, 27, 84, 0.22);
       --grid-dot: rgba(16, 185, 129, 0.18);
     }
 
@@ -64,8 +64,8 @@
       --border: #059669;
       --shadow: #064E3B;
       --pill-bg: #FFFFFF;
-      --stage-bg: radial-gradient(circle at 50% 60%, rgba(16, 185, 129, 0.24) 0%, rgba(56, 189, 248, 0.16) 58%, rgba(236, 253, 245, 0.90) 100%);
-      --frame-glow: 4px 4px 0 #064E3B, 0 8px 20px rgba(5, 150, 105, 0.24);
+      --stage-bg: radial-gradient(circle at 50% 60%, rgba(167, 139, 250, 0.16) 0%, rgba(56, 189, 248, 0.12) 58%, rgba(243, 234, 255, 0.90) 100%);
+      --frame-glow: 4px 4px 0 #064E3B, 0 8px 20px rgba(45, 27, 84, 0.22);
       --grid-dot: rgba(16, 185, 129, 0.22);
     }
 
@@ -74,7 +74,7 @@
     }
     @keyframes formMorphGlow {
       0% { filter: brightness(1.18); transform: scale(1.015); }
-      50% { box-shadow: 4px 4px 0 var(--shadow), 0 0 34px rgba(16, 185, 129, 0.72); }
+      50% { box-shadow: 4px 4px 0 var(--shadow), 0 0 34px rgba(167, 139, 250, 0.55); }
       100% { filter: brightness(1); transform: scale(1); }
     }
 
@@ -84,7 +84,7 @@
     }
     @keyframes transformPulse {
       from { box-shadow: 4px 4px 0 var(--shadow), 0 0 18px rgba(255, 200, 69, 0.65); }
-      to { box-shadow: 4px 4px 0 var(--shadow), 0 0 34px rgba(16, 185, 129, 0.78); }
+      to { box-shadow: 4px 4px 0 var(--shadow), 0 0 34px rgba(167, 139, 250, 0.55); }
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -225,11 +225,6 @@
       background: #10B981;
       color: #041F1A;
     }
-    html[data-form="codex"] .mini-drag-pill {
-      background: linear-gradient(90deg, rgba(16, 185, 129, 0.92), rgba(14, 116, 144, 0.92));
-      color: #ECFEFF;
-      border-color: #6EE7B7;
-    }
     html[data-form="codex"] .stage-cta.live-dot { color: #34D399; }
     html[data-form="codex"][data-theme="pastel"] .stage-cta.live-dot { color: #059669; }
     .affinity-pill {
@@ -272,8 +267,6 @@
     .icon-mgr { background: #FFF3C4; color: #2D1B54; }
     .icon-pin { opacity: 0.55; filter: grayscale(0.6); }
     .icon-pin.pinned { background: #FF4DA6; color: #FFFFFF; opacity: 1; filter: none; }
-    .mini-pin-btn { padding: 3px 7px; font-size: 11px; line-height: 1.2; opacity: 0.55; filter: grayscale(0.6); }
-    .mini-pin-btn.pinned { background: #FF4DA6; color: #FFFFFF; opacity: 1; filter: none; }
     .icon-close { font-weight: 900; font-size: 11px; }
 
     /* Dual status bar card */
@@ -445,41 +438,11 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      cursor: pointer;
+      cursor: grab;
+      touch-action: none;
     }
+    .mini-canvas-wrap:active { cursor: grabbing; }
     .mini-canvas-wrap canvas { width: 194px; height: 194px; filter: drop-shadow(0 6px 10px rgba(9, 6, 23, 0.45)); pointer-events: none; }
-    .mini-bar {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-top: -2px;
-    }
-    .mini-drag-pill {
-      -webkit-app-region: drag;
-      cursor: move;
-      padding: 3px 10px;
-      border-radius: 999px;
-      background: var(--frame-bg);
-      color: var(--ink);
-      border: 2px solid var(--border);
-      box-shadow: 2px 2px 0 var(--shadow);
-      font-size: 11px;
-      font-weight: 900;
-      white-space: nowrap;
-    }
-    .mini-form-btn {
-      padding: 3px 7px;
-      font-size: 11px;
-      font-weight: 900;
-      line-height: 1.2;
-      background: var(--pill-bg);
-      color: var(--ink);
-    }
-    html[data-form="codex"] .mini-form-btn {
-      background: #10B981;
-      color: #041F1A;
-      border-color: #6EE7B7;
-    }
 
     /* Full-Desktop ZERO-G View */
     #zerog-pet {
@@ -710,13 +673,8 @@
   <!-- Mini Floating Mode -->
   <div id="mini-view" class="mini-view hidden">
     <div id="mini-speech" class="mini-speech mini-speech-pos hidden"></div>
-    <div id="mini-canvas-wrap" class="mini-canvas-wrap" title="点击摸头 · 双击展开面板">
+    <div id="mini-canvas-wrap" class="mini-canvas-wrap" title="拖动桌宠 · 点击摸头 · 双击展开面板">
       <canvas id="mini-canvas" width="256" height="256" class="pixel-canvas"></canvas>
-    </div>
-    <div class="mini-bar">
-      <span id="mini-drag-pill" class="mini-drag-pill" title="按住拖动位置 · 双击桌宠展开面板">⠿ 哈基米</span>
-      <button id="btn-form-mini" class="q-pill mini-form-btn" title="切换形态源：自动联动 / 锁定 Codex / 锁定 AG">✦</button>
-      <button id="btn-pin-mini" class="q-pill mini-pin-btn pinned" title="已始终置顶（点击取消）">📌</button>
     </div>
   </div>
 
