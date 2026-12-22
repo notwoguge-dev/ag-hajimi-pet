@@ -1,0 +1,12 @@
+{
+  "name": "hajimi-floating-pet",
+  "version": "3.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^45.8.2"
+  }
+}

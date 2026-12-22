@@ -1,0 +1,177 @@
+/* ==========================================================================
+   Antigravity — 哈基米 · Q版像素星穹 v3.0 主题样式表
+   调色板：深紫描边 #2D1B54 | 薰衣草 #A78BFA | 粉瞳 #FF4DA6 | 金瞳 #FFC845 | 星青 #67E8F9
+
+   说明（零侵入官方插件架构映射）：
+   - 本样式表作为独立预览（dist/preview.html）与设计源基准保留。
+   - Antigravity 桌面端官方主题插件不开放任意宿主 DOM CSS/JS 注入，因此正式主题已通过
+     `C:\Users\yanglin\.gemini\config\plugins\hajimi-starry-theme\themes\` 下的
+     `hajimi-light.json`（「星梦甜紫」）与 `hajimi-dark.json`（「暗夜星穹」）映射等价色板：
+       --hj-bg-page   -> seeds.background  (#F9F0FF / #15122B)
+       --hj-text      -> seeds.foreground  (#2D1B54 / #F6F1FF)
+       --hj-primary   -> seeds.primary     (#7C3AED / #A78BFA)
+       --hj-bg-card   -> seeds.card        (#FFFFFFEB / #1E193EC7)
+       --hj-bg-subtle -> seeds.sidebar     (#F3E8FF / #1B1638)
+       --hj-cyan      -> seeds.codeForeground (#6D28D9 / #67E8F9)
+   ========================================================================== */
+
+:root,
+:root[data-hajimi-theme="light"] {
+  --hj-ink: #2D1B54;
+  --hj-bg-page: #F9F0FF;
+  --hj-bg-dot: rgba(167, 139, 250, 0.28);
+  --hj-bg-card: rgba(255, 255, 255, 0.92);
+  --hj-bg-subtle: #F3E8FF;
+  --hj-text: #2D1B54;
+  --hj-text-muted: #6B5294;
+  --hj-primary: #A78BFA;
+  --hj-pink: #FF4DA6;
+  --hj-gold: #FFC845;
+  --hj-cyan: #67E8F9;
+  --hj-code-bg: #241744;
+  --hj-code-text: #F5F3FF;
+  --hj-border-w: 3px;
+  --hj-shadow: 4px 4px 0 #2D1B54;
+  --hj-shadow-sm: 2px 2px 0 #2D1B54;
+  --hj-radius: 16px;
+  --hj-glass-blur: 14px;
+}
+
+:root[data-hajimi-theme="dark"] {
+  --hj-ink: #120C24;
+  --hj-bg-page: rgba(21, 18, 43, 0.72);
+  --hj-bg-dot: rgba(167, 139, 250, 0.16);
+  --hj-bg-card: rgba(30, 25, 62, 0.78);
+  --hj-bg-subtle: rgba(45, 27, 84, 0.72);
+  --hj-text: #F6F1FF;
+  --hj-text-muted: #C4B5FD;
+  --hj-primary: #A78BFA;
+  --hj-pink: #FF4DA6;
+  --hj-gold: #FFC845;
+  --hj-cyan: #67E8F9;
+  --hj-code-bg: #120E26;
+  --hj-code-text: #E9D5FF;
+  --hj-border-w: 2.5px;
+  --hj-shadow: 4px 4px 0 #0B0718;
+  --hj-shadow-sm: 2px 2px 0 #0B0718;
+  --hj-radius: 16px;
+  --hj-glass-blur: 22px;
+}
+
+/* ==========================================================================
+   [HOST_SELECTOR_MAP]
+   独立离线预览页（dist/preview.html）使用下列 `.ag-*` 映射选择器完整还原贴纸风主题
+   ========================================================================== */
+
+/* 1. 主窗口背景与毛玻璃材质（暗夜模式下透出 72% + 22px 模糊） */
+body.hajimi-theme-active,
+.ag-preview-root {
+  background-color: var(--hj-bg-page) !important;
+  background-image: radial-gradient(var(--hj-bg-dot) 1.5px, transparent 1.5px) !important;
+  background-size: 18px 18px !important;
+  color: var(--hj-text) !important;
+  backdrop-filter: blur(var(--hj-glass-blur)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--hj-glass-blur)) saturate(1.25);
+}
+
+/* 2. 侧边栏与主卡片容器 */
+.hajimi-surface,
+.ag-sidebar,
+.ag-chat-panel {
+  background: var(--hj-bg-card) !important;
+  border: var(--hj-border-w) solid var(--hj-ink) !important;
+  border-radius: var(--hj-radius) !important;
+  box-shadow: var(--hj-shadow) !important;
+  backdrop-filter: blur(var(--hj-glass-blur)) saturate(1.2);
+}
+
+/* 3. AI 回复气泡（Q版贴纸白底/星紫底 + 硬阴影） */
+.hajimi-msg-assistant,
+.ag-msg-assistant {
+  background: var(--hj-bg-card) !important;
+  color: var(--hj-text) !important;
+  border: var(--hj-border-w) solid var(--hj-ink) !important;
+  border-radius: 18px 18px 18px 6px !important;
+  box-shadow: var(--hj-shadow) !important;
+}
+
+/* 4. 用户消息气泡（粉瞳玫红高亮） */
+.hajimi-msg-user,
+.ag-msg-user {
+  background: linear-gradient(135deg, #FF4DA6, #FF70B8) !important;
+  color: #FFFFFF !important;
+  border: var(--hj-border-w) solid var(--hj-ink) !important;
+  border-radius: 18px 18px 6px 18px !important;
+  box-shadow: var(--hj-shadow-sm) !important;
+}
+
+/* 5. 代码块收口（留足内边距，防止文字贴边） */
+.hajimi-code-block,
+pre,
+code.ag-inline-code {
+  background: var(--hj-code-bg) !important;
+  color: var(--hj-code-text) !important;
+  border: 2px solid var(--hj-primary) !important;
+  border-radius: 10px !important;
+  padding: 6px 10px !important;
+  box-shadow: 2px 2px 0 rgba(45, 27, 84, 0.45);
+}
+
+/* 6. 底部输入框外框 */
+.hajimi-composer,
+.ag-composer {
+  background: var(--hj-bg-card) !important;
+  border: var(--hj-border-w) solid var(--hj-ink) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--hj-shadow) !important;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.hajimi-composer:focus-within,
+.ag-composer:focus-within {
+  border-color: var(--hj-pink) !important;
+  box-shadow: 4px 4px 0 var(--hj-pink) !important;
+}
+
+/* 7. 发送按钮（粉金渐变 + 果冻按压回弹） */
+.hajimi-send-btn,
+.ag-send-btn {
+  background: linear-gradient(135deg, var(--hj-pink) 0%, var(--hj-gold) 100%) !important;
+  color: #2D1B54 !important;
+  font-weight: 800 !important;
+  border: var(--hj-border-w) solid var(--hj-ink) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--hj-shadow-sm) !important;
+  transition: transform 0.1s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.1s ease !important;
+}
+
+.hajimi-send-btn:hover,
+.ag-send-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--hj-ink) !important;
+}
+
+.hajimi-send-btn:active,
+.ag-send-btn:active {
+  transform: translate(2px, 2px) scale(0.96);
+  box-shadow: 0 0 0 var(--hj-ink) !important;
+}
+
+/* 8. 自定义滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(167, 139, 250, 0.55);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--hj-pink);
+  background-clip: content-box;
+}

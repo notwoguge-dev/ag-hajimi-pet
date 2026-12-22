@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Python caches
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Runtime state, logs & temp files
+state/
+*.log
+*.tmp
+
+# OS & local shortcuts
+*.lnk
+Thumbs.db
+desktop.ini
+.DS_Store

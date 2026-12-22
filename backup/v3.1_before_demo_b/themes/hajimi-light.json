@@ -1,0 +1,62 @@
+{
+  "id": "hajimi-light",
+  "label": "哈基米 · 像素星穹",
+  "mode": "light",
+  "seeds": {
+    "background": "#F9F0FF",
+    "foreground": "#2D1B54",
+    "primary": "#7C3AED",
+    "primaryForeground": "#FFFFFF",
+    "codeForeground": "#6D28D9",
+    "sidebar": "#F3E8FF",
+    "sidebarStrong": "#EBD7FF",
+    "card": "#FFFFFFEB",
+    "cardStrong": "#FFFFFF",
+    "homeGlow": "#A78BFA45",
+    "border": "#2D1B5433",
+    "borderStrong": "#2D1B5499",
+    "cardBorder": "#2D1B544D",
+    "cardBorderStrong": "#2D1B54CC",
+    "link": "#9333EA",
+    "success": "#0F766E",
+    "warning": "#B45309",
+    "error": "#BE185D"
+  },
+  "syntax": {
+    "comment": "#6B5294",
+    "keyword": "#BE185D",
+    "function": "#7C3AED",
+    "string": "#0F766E",
+    "number": "#B45309",
+    "constant": "#C02678",
+    "className": "#5B21B6",
+    "property": "#6D28D9",
+    "operator": "#9333EA",
+    "punctuation": "#6B5294",
+    "tag": "#BE185D",
+    "attrName": "#7C3AED",
+    "attrValue": "#0F766E",
+    "builtin": "#0369A1",
+    "variable": "#2D1B54",
+    "regex": "#B45309",
+    "inserted": "#0F766E",
+    "deleted": "#BE185D"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/home-light.webp",
+      "rendering": "pixelated",
+      "opacity": 1
+    },
+    "chat": {
+      "src": "assets/chat-light.svg",
+      "rendering": "auto",
+      "opacity": 1
+    },
+    "chatColumn": {
+      "src": "assets/col-light.svg",
+      "rendering": "auto",
+      "opacity": 1
+    }
+  }
+}

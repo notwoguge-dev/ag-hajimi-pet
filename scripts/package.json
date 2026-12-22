@@ -1,0 +1,1 @@
+{"name":"hajimi-build-scripts","version":"3.0.0","type":"module","private":true,"dependencies":{"@modelcontextprotocol/ext-apps":"^2.2.0","esbuild":"^0.28.2"}}

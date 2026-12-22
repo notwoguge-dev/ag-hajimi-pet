@@ -1,0 +1,1047 @@
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, nativeTheme } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const arbiter = require('./source-arbiter.js');
+
+const STATE_DIR = 'D:\\Tools\\ag-hajimi-theme\\state';
+const PET_STATE_PATH = path.join(STATE_DIR, 'pet_state.json');
+const LIVE_STATE_PATH = path.join(STATE_DIR, 'live_state.json');
+const CODEX_LIVE_STATE_PATH = path.join(STATE_DIR, 'codex_live_state.json');
+const CONTROL_PATH = path.join(STATE_DIR, 'binder_control.json');
+const APP_START_MS = Date.now();
+const SPRITES_DIR = 'D:\\Tools\\ag-hajimi-theme\\assets\\sprites_512';
+const FORMS_DIR = 'D:\\Tools\\ag-hajimi-theme\\assets\\forms';
+const ICON_PATH = path.join(__dirname, 'icon.png');
+const LOG_PATH = path.join(STATE_DIR, 'pet_launch.log');
+
+const SPRITE_FILE_MAP = {
+  idle: 'idle_sheet.png',
+  typing: 'typing_sheet.png',
+  overload: 'overload_sheet.png',
+  tokenOut: 'token_out_sheet.png',
+  thinking: 'thinking_sheet.png',
+  tool: 'tool_sheet.png',
+  approval: 'approval_sheet.png',
+  done: 'done_sheet.png',
+  petting: 'petting_sheet.png',
+  eating: 'eating_sheet.png',
+  slacking: 'slacking_sheet.png',
+  sleepy: 'sleepy_sheet.png',
+  transform: 'transform_sheet.png',
+};
+
+const DEFAULT_CODEX_FORM_META = {
+  id: 'codex',
+  source: 'codex',
+  name: 'Codex 形态',
+  badge: '⚡ CODEX',
+  brandTitle: '✦ 哈基米 · CODEX',
+  miniLabel: '⚡ Codex',
+  accent: '#10B981',
+  accentSecondary: '#38BDF8',
+  accentGlow: 'rgba(16, 185, 129, 0.45)',
+  stageTint: 'radial-gradient(circle at 50% 60%, rgba(16, 185, 129, 0.28) 0%, rgba(56, 189, 248, 0.16) 58%, rgba(12, 24, 34, 0.90) 100%)',
+  fallbackFilter: '',
+  transformDurationMs: 900,
+  allowedStates: ['thinking', 'typing', 'tool', 'done'],
+  slots: ['thinking', 'typing', 'tool', 'done', 'transform'],
+  spritesDir: 'sprites_512',
+  files: {
+    thinking: 'thinking_sheet.png',
+    typing: 'typing_sheet.png',
+    tool: 'tool_sheet.png',
+    done: 'done_sheet.png',
+    transform: 'transform_sheet.png',
+  },
+  speech: {
+    thinking: 'Codex 深度推演方案中… 🧠⚡',
+    typing: 'Codex 形态疾速改写代码中！💻⚡',
+    tool: 'Codex 正在调度终端工具链 🔧⚡',
+    done: 'Codex 本轮任务达成！漂亮收工 ✨⚡',
+    transform: '星光跃迁换装中！切换 Codex 形态 ⚡✨',
+  },
+};
+
+function appendLog(line) {
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    fs.appendFileSync(LOG_PATH, `[${new Date().toISOString()}] ${line}\n`, 'utf8');
+  } catch {}
+}
+
+function getArgValue(prefix) {
+  for (const arg of process.argv.slice(1)) {
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length).trim() || null;
+    }
+  }
+  return null;
+}
+
+const VERIFY_CAPTURE_PATH = getArgValue('--verify-capture=');
+const VERIFY_FORM = getArgValue('--verify-form=');
+const VERIFY_STATE = getArgValue('--verify-state=');
+const VERIFY_MINI = process.argv.includes('--verify-mini');
+const VERIFY_FULL = process.argv.includes('--verify-full');
+
+const FULL_W = 524;
+const FULL_H = 426;
+const MINI_W = 280;
+const MINI_H = 296;
+const MODAL_W = 524;
+const MODAL_H = 660;
+
+const DEFAULT_STATE = {
+  theme: 'system',
+  sound: false,
+  speedMul: 1.0,
+  affinity: 35,
+  tokenPct: 85,
+  tempPct: 22,
+  mood: 'idle',
+  sourceMode: 'auto',
+  activeForm: 'antigravity',
+  alwaysOnTop: true,
+  autoExitWithAntigravity: true,
+  miniMode: false,
+  manualLockUntil: 0,
+  x: null,
+  y: null,
+  savedAt: 0,
+};
+
+let mainWin = null;
+let tray = null;
+let isQuitting = false;
+let isZeroG = false;
+let isModalOpen = false;
+let isMini = false;
+let isTopmost = true;
+let dockedBounds = null;
+
+function applyTopmost(win, flag) {
+  if (!win || win.isDestroyed()) return;
+  const on = Boolean(flag);
+  if (on) {
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
+    try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch {}
+  } else {
+    win.setAlwaysOnTop(false);
+    try { win.setVisibleOnAllWorkspaces(false); } catch {}
+  }
+}
+let moveSaveTimer = null;
+let lastLiveMtime = 0;
+let lastCodexMtime = 0;
+let lastFormsSig = '';
+let formsCheckTick = 0;
+let liveSources = { antigravity: null, codex: null };
+let lastControlMtime = 0;
+let lastControlTs = APP_START_MS;
+let liveWatchTimer = null;
+let hideNotified = false;
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    return fallback;
+  }
+}
+
+function sleepSync(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    // brief retry delay for Windows rename locks
+  }
+}
+
+function writeBufferAtomic(filePath, buf) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, buf);
+    let renamed = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        fs.renameSync(tmp, filePath);
+        renamed = true;
+        break;
+      } catch (err) {
+        if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
+          sleepSync(25);
+          continue;
+        }
+        break;
+      }
+    }
+    if (!renamed) {
+      fs.writeFileSync(filePath, buf);
+    }
+  } finally {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch {}
+  }
+}
+
+function writeJsonAtomic(filePath, data) {
+  writeBufferAtomic(filePath, Buffer.from(JSON.stringify(data, null, 2), 'utf8'));
+}
+
+function loadPetState() {
+  return { ...DEFAULT_STATE, ...readJsonSafe(PET_STATE_PATH, {}) };
+}
+
+function normalizeThemeMode(val) {
+  return val === 'night' || val === 'pastel' || val === 'system' ? val : 'system';
+}
+
+function normalizeSourceMode(val) {
+  return val === 'antigravity' || val === 'codex' || val === 'auto' ? val : 'auto';
+}
+
+function normalizeLivePayload(raw, defaultSource) {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = typeof raw.source === 'string' && raw.source.trim()
+    ? raw.source.trim().toLowerCase()
+    : defaultSource;
+  const form = typeof raw.form === 'string' && raw.form.trim()
+    ? raw.form.trim().toLowerCase()
+    : source;
+  const updatedAt = typeof raw.updatedAt === 'number' && raw.updatedAt > 0
+    ? raw.updatedAt
+    : Date.now();
+  return { ...raw, source, form, updatedAt };
+}
+
+function getLatestLiveState(sources, sourceMode = 'auto') {
+  return arbiter.pickPreferredState(sources, sourceMode, Date.now());
+}
+
+function getSystemTheme() {
+  return nativeTheme.shouldUseDarkColors ? 'night' : 'pastel';
+}
+
+function setThemeMode(mode) {
+  const next = normalizeThemeMode(mode);
+  savePetPatch({ theme: next });
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('hajimi:command', {
+      type: 'theme-mode',
+      value: next,
+      systemTheme: getSystemTheme(),
+    });
+  }
+  buildTrayMenu();
+}
+
+function setSourceMode(mode) {
+  const next = normalizeSourceMode(mode);
+  savePetPatch({ sourceMode: next });
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('hajimi:command', {
+      type: 'source-mode',
+      value: next,
+    });
+  }
+  buildTrayMenu();
+  return next;
+}
+
+function savePetPatch(patch) {
+  if (VERIFY_CAPTURE_PATH) {
+    return loadPetState();
+  }
+  const cur = loadPetState();
+  const next = { ...cur };
+  if (patch && typeof patch === 'object') {
+    for (const key of [
+      'theme',
+      'sound',
+      'speedMul',
+      'affinity',
+      'tokenPct',
+      'tempPct',
+      'mood',
+      'sourceMode',
+      'activeForm',
+      'alwaysOnTop',
+      'autoExitWithAntigravity',
+      'miniMode',
+      'manualLockUntil',
+      'x',
+      'y',
+    ]) {
+      if (patch[key] !== undefined) {
+        if (key === 'theme') next[key] = normalizeThemeMode(patch[key]);
+        else if (key === 'sourceMode') next[key] = normalizeSourceMode(patch[key]);
+        else next[key] = patch[key];
+      }
+    }
+  }
+  next.savedAt = Date.now();
+  try {
+    writeJsonAtomic(PET_STATE_PATH, next);
+  } catch {}
+  return next;
+}
+
+function getDefaultDockedPos(w, h) {
+  const wa = screen.getPrimaryDisplay().workArea;
+  return {
+    x: wa.x + 24,
+    y: Math.max(wa.y + 8, wa.y + wa.height - h - 110),
+  };
+}
+
+function clampToWorkArea(x, y, w, h) {
+  const disp = screen.getDisplayMatching({ x: x || 0, y: y || 0, width: w, height: h });
+  const wa = (disp || screen.getPrimaryDisplay()).workArea;
+  const cx = Math.max(wa.x, Math.min(wa.x + wa.width - w, Math.round(x)));
+  const cy = Math.max(wa.y, Math.min(wa.y + wa.height - h, Math.round(y)));
+  return { x: cx, y: cy };
+}
+
+function loadDirSpritesBase64(dirPath, filesMap) {
+  const assets = {};
+  const availableSlots = [];
+  for (const [k, file] of Object.entries(filesMap || SPRITE_FILE_MAP)) {
+    const fullPath = path.join(dirPath, file);
+    try {
+      const buf = fs.readFileSync(fullPath);
+      assets[k] = `data:image/png;base64,${buf.toString('base64')}`;
+      availableSlots.push(k);
+    } catch {
+      assets[k] = '';
+    }
+  }
+  return { assets, availableSlots, nativeCount: availableSlots.length };
+}
+
+function loadSpritesBase64() {
+  return loadDirSpritesBase64(SPRITES_DIR, SPRITE_FILE_MAP).assets;
+}
+
+function loadFormsBundle() {
+  const agLoaded = loadDirSpritesBase64(SPRITES_DIR, SPRITE_FILE_MAP);
+  const forms = {
+    antigravity: {
+      id: 'antigravity',
+      source: 'antigravity',
+      name: '星穹哈基米 (AG)',
+      badge: '✦ AG',
+      brandTitle: '✦ 哈基米 OS v3.3',
+      miniLabel: '⠿ 哈基米',
+      accent: '#FF4DA6',
+      accentSecondary: '#A78BFA',
+      accentGlow: 'rgba(255, 77, 166, 0.40)',
+      stageTint: '',
+      fallbackFilter: '',
+      spritesDirPath: SPRITES_DIR,
+      rawDirPath: path.join(path.dirname(SPRITES_DIR), 'raw'),
+      files: { ...SPRITE_FILE_MAP },
+      slots: Object.keys(SPRITE_FILE_MAP),
+      allowedStates: Object.keys(SPRITE_FILE_MAP),
+      speech: null,
+      assets: agLoaded.assets,
+      availableSlots: agLoaded.availableSlots,
+      nativeCount: agLoaded.nativeCount,
+    },
+  };
+
+  let subDirs = [];
+  try {
+    if (fs.existsSync(FORMS_DIR)) {
+      subDirs = fs.readdirSync(FORMS_DIR, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && /^[a-z0-9_-]+$/i.test(d.name))
+        .map((d) => d.name.toLowerCase());
+    }
+  } catch {}
+
+  if (!subDirs.includes('codex')) subDirs.push('codex');
+
+  for (const dirId of subDirs) {
+    if (dirId === 'antigravity') continue;
+    const formDir = path.join(FORMS_DIR, dirId);
+    const manifestPath = path.join(formDir, 'form.json');
+    const rawMeta = readJsonSafe(manifestPath, {});
+    const base = dirId === 'codex' ? DEFAULT_CODEX_FORM_META : {
+      id: dirId,
+      source: dirId,
+      name: `${dirId} 形态`,
+      badge: `⚡ ${dirId.toUpperCase()}`,
+      brandTitle: `✦ 哈基米 · ${dirId.toUpperCase()}`,
+      miniLabel: `⚡ ${dirId}`,
+      accent: '#10B981',
+      accentSecondary: '#38BDF8',
+      accentGlow: 'rgba(16, 185, 129, 0.45)',
+      stageTint: '',
+      fallbackFilter: 'hue-rotate(152deg) saturate(1.22) brightness(1.06)',
+      spritesDir: 'sprites_512',
+      files: { ...SPRITE_FILE_MAP },
+      slots: Object.keys(SPRITE_FILE_MAP),
+      allowedStates: Object.keys(SPRITE_FILE_MAP),
+      speech: null,
+    };
+    const declaredSlots = Array.isArray(rawMeta?.slots) && rawMeta.slots.length > 0
+      ? rawMeta.slots
+      : (Array.isArray(base.slots) && base.slots.length > 0 ? base.slots : Object.keys(SPRITE_FILE_MAP));
+    const filesMap = {};
+    for (const slotKey of declaredSlots) {
+      if (rawMeta && rawMeta.files && typeof rawMeta.files[slotKey] === 'string') {
+        filesMap[slotKey] = rawMeta.files[slotKey];
+      } else if (base.files && typeof base.files[slotKey] === 'string') {
+        filesMap[slotKey] = base.files[slotKey];
+      } else if (SPRITE_FILE_MAP[slotKey]) {
+        filesMap[slotKey] = SPRITE_FILE_MAP[slotKey];
+      }
+    }
+    const spritesSubDir = (rawMeta && typeof rawMeta.spritesDir === 'string' && rawMeta.spritesDir.trim())
+      ? rawMeta.spritesDir.trim()
+      : 'sprites_512';
+    const spritesDirPath = path.join(formDir, spritesSubDir);
+    const loaded = loadDirSpritesBase64(spritesDirPath, filesMap);
+    forms[dirId] = {
+      ...base,
+      ...(rawMeta && typeof rawMeta === 'object' ? rawMeta : {}),
+      id: dirId,
+      source: (rawMeta && typeof rawMeta.source === 'string' && rawMeta.source.trim()) ? rawMeta.source.trim().toLowerCase() : base.source,
+      slots: declaredSlots,
+      allowedStates: Array.isArray(rawMeta?.allowedStates) ? rawMeta.allowedStates : (base.allowedStates || declaredSlots),
+      files: filesMap,
+      spritesDir: spritesSubDir,
+      spritesDirPath,
+      rawDirPath: path.join(formDir, 'raw'),
+      assets: loaded.assets,
+      availableSlots: loaded.availableSlots,
+      nativeCount: loaded.nativeCount,
+    };
+  }
+
+  return forms;
+}
+
+function getFormsSignature() {
+  const parts = [];
+  try {
+    const agTransformStat = fs.statSync(path.join(SPRITES_DIR, 'transform_sheet.png'));
+    parts.push(`antigravity:s:transform_sheet.png:${agTransformStat.mtimeMs}:${agTransformStat.size}`);
+  } catch {}
+  try {
+    if (!fs.existsSync(FORMS_DIR)) return parts.join('|');
+    const dirs = fs.readdirSync(FORMS_DIR, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort();
+    for (const d of dirs) {
+      const formDir = path.join(FORMS_DIR, d);
+      const manifestPath = path.join(formDir, 'form.json');
+      try {
+        const ms = fs.statSync(manifestPath);
+        parts.push(`${d}:m:${ms.mtimeMs}:${ms.size}`);
+      } catch {}
+      const spDir = path.join(formDir, 'sprites_512');
+      try {
+        if (fs.existsSync(spDir)) {
+          const files = fs.readdirSync(spDir).sort();
+          for (const f of files) {
+            try {
+              const fsStat = fs.statSync(path.join(spDir, f));
+              parts.push(`${d}:s:${f}:${fsStat.mtimeMs}:${fsStat.size}`);
+            } catch {}
+          }
+        }
+      } catch {}
+    }
+  } catch {}
+  return parts.join('|');
+}
+
+function broadcastFormsUpdated() {
+  const forms = loadFormsBundle();
+  lastFormsSig = getFormsSignature();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('hajimi:forms-updated', forms);
+  }
+  return forms;
+}
+
+function buildTrayMenu() {
+  if (!tray) return;
+  const st = loadPetState();
+  const mode = normalizeThemeMode(st.theme);
+  const srcMode = normalizeSourceMode(st.sourceMode);
+  const sys = getSystemTheme();
+  const menu = Menu.buildFromTemplate([
+    {
+      label: mainWin && mainWin.isVisible() ? '隐藏到托盘' : '显示哈基米桌宠',
+      click: () => toggleVisibility(),
+    },
+    {
+      label: isMini ? '展开完整卡片' : '切换迷你模式',
+      click: () => {
+        if (!mainWin) return;
+        if (!mainWin.isVisible()) mainWin.show();
+        setMiniMode(!isMini);
+        mainWin.webContents.send('hajimi:command', { type: 'mini', value: isMini });
+      },
+    },
+    {
+      label: '形态与状态源',
+      submenu: [
+        {
+          label: '🔄 自动联动（同时工作时优先 AG）',
+          type: 'radio',
+          checked: srcMode === 'auto',
+          click: () => setSourceMode('auto'),
+        },
+        {
+          label: '✦ 锁定 Antigravity 形态',
+          type: 'radio',
+          checked: srcMode === 'antigravity',
+          click: () => setSourceMode('antigravity'),
+        },
+        {
+          label: '⚡ 锁定 Codex 形态',
+          type: 'radio',
+          checked: srcMode === 'codex',
+          click: () => setSourceMode('codex'),
+        },
+        {
+          label: '🪄 播放换装变身动作',
+          click: () => {
+            if (mainWin && !mainWin.isDestroyed()) {
+              mainWin.webContents.send('hajimi:command', { type: 'trigger-transform' });
+            }
+          },
+        },
+        { type: 'separator' },
+        {
+          label: '↻ 重新加载形态素材',
+          click: () => {
+            broadcastFormsUpdated();
+            if (mainWin && !mainWin.isDestroyed()) {
+              mainWin.webContents.send('hajimi:command', { type: 'toast', value: '↻ 已重新加载形态素材' });
+            }
+          },
+        },
+      ],
+    },
+    {
+      label: '外观皮肤',
+      submenu: [
+        {
+          label: `跟随系统（当前：${sys === 'night' ? '深色' : '浅色'}）`,
+          type: 'radio',
+          checked: mode === 'system',
+          click: () => setThemeMode('system'),
+        },
+        {
+          label: '🌙 深色星夜',
+          type: 'radio',
+          checked: mode === 'night',
+          click: () => setThemeMode('night'),
+        },
+        {
+          label: '🌸 浅色樱紫',
+          type: 'radio',
+          checked: mode === 'pastel',
+          click: () => setThemeMode('pastel'),
+        },
+      ],
+    },
+    {
+      label: '归位左下角',
+      click: () => resetPosition(),
+    },
+    {
+      label: '始终置顶',
+      type: 'checkbox',
+      checked: st.alwaysOnTop !== false,
+      click: (item) => {
+        setTopmost(item.checked);
+      },
+    },
+    {
+      label: '随 Antigravity / Codex 自动退出',
+      type: 'checkbox',
+      checked: st.autoExitWithAntigravity !== false,
+      click: (item) => {
+        savePetPatch({ autoExitWithAntigravity: Boolean(item.checked) });
+        buildTrayMenu();
+      },
+    },
+    { type: 'separator' },
+    {
+      label: '退出哈基米桌宠',
+      click: () => quitGracefully('tray-menu'),
+    },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function quitGracefully(reason) {
+  if (isQuitting) return;
+  appendLog(`graceful quit requested (${reason || 'manual'})`);
+  isQuitting = true;
+  clearInterval(liveWatchTimer);
+  try {
+    if (tray && !tray.isDestroyed()) tray.destroy();
+  } catch {}
+  tray = null;
+  app.quit();
+}
+
+function toggleVisibility() {
+  if (!mainWin) return;
+  if (mainWin.isVisible()) {
+    mainWin.hide();
+  } else {
+    mainWin.show();
+    mainWin.focus();
+  }
+  buildTrayMenu();
+}
+
+function setTopmost(flag) {
+  const on = Boolean(flag);
+  isTopmost = on;
+  if (mainWin) {
+    applyTopmost(mainWin, on);
+  }
+  savePetPatch({ alwaysOnTop: on });
+  buildTrayMenu();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('hajimi:command', { type: 'topmost', value: on });
+  }
+}
+
+function setMiniMode(flag) {
+  if (!mainWin || isZeroG) return false;
+  const nextMini = Boolean(flag);
+  if (nextMini === isMini && !isModalOpen) return isMini;
+  isModalOpen = false;
+  const b = mainWin.getBounds();
+  const anchorBottom = b.y + b.height;
+  const targetW = nextMini ? MINI_W : FULL_W;
+  const targetH = nextMini ? MINI_H : FULL_H;
+  const clamped = clampToWorkArea(b.x, anchorBottom - targetH, targetW, targetH);
+  isMini = nextMini;
+  mainWin.setBounds({ x: clamped.x, y: clamped.y, width: targetW, height: targetH }, false);
+  if (isTopmost) applyTopmost(mainWin, true);
+  savePetPatch({ miniMode: isMini, x: clamped.x, y: clamped.y });
+  buildTrayMenu();
+  return isMini;
+}
+
+function setModalExpanded(open) {
+  if (!mainWin || isZeroG) return;
+  const nextOpen = Boolean(open);
+  if (nextOpen === isModalOpen) return;
+  const b = mainWin.getBounds();
+  if (nextOpen) {
+    dockedBounds = { ...b };
+    isModalOpen = true;
+    const targetY = b.y + b.height - MODAL_H;
+    const clamped = clampToWorkArea(b.x, targetY, MODAL_W, MODAL_H);
+    mainWin.setBounds({ x: clamped.x, y: clamped.y, width: MODAL_W, height: MODAL_H }, false);
+  } else {
+    isModalOpen = false;
+    const restore = dockedBounds || {
+      x: b.x,
+      y: b.y + b.height - (isMini ? MINI_H : FULL_H),
+      width: isMini ? MINI_W : FULL_W,
+      height: isMini ? MINI_H : FULL_H,
+    };
+    const clamped = clampToWorkArea(restore.x, restore.y, restore.width, restore.height);
+    mainWin.setBounds({ x: clamped.x, y: clamped.y, width: restore.width, height: restore.height }, false);
+  }
+  if (isTopmost) applyTopmost(mainWin, true);
+}
+
+function setZeroG(active) {
+  if (!mainWin) return { active: false };
+  const next = Boolean(active);
+  if (next === isZeroG) return { active: isZeroG };
+
+  if (next) {
+    dockedBounds = mainWin.getBounds();
+    isModalOpen = false;
+    isZeroG = true;
+    const wa = screen.getPrimaryDisplay().workArea;
+    mainWin.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
+    mainWin.setIgnoreMouseEvents(true, { forward: true });
+    if (isTopmost) applyTopmost(mainWin, true);
+    return {
+      active: true,
+      workArea: wa,
+      dockOriginRelative: {
+        x: dockedBounds.x - wa.x,
+        y: dockedBounds.y - wa.y,
+        width: dockedBounds.width,
+        height: dockedBounds.height,
+      },
+    };
+  } else {
+    isZeroG = false;
+    mainWin.setIgnoreMouseEvents(false);
+    const restore = dockedBounds || {
+      ...getDefaultDockedPos(isMini ? MINI_W : FULL_W, isMini ? MINI_H : FULL_H),
+      width: isMini ? MINI_W : FULL_W,
+      height: isMini ? MINI_H : FULL_H,
+    };
+    const clamped = clampToWorkArea(restore.x, restore.y, restore.width, restore.height);
+    mainWin.setBounds({ x: clamped.x, y: clamped.y, width: restore.width, height: restore.height }, false);
+    if (isTopmost) applyTopmost(mainWin, true);
+    return { active: false };
+  }
+}
+
+function resetPosition() {
+  if (!mainWin) return;
+  if (isZeroG) setZeroG(false);
+  isModalOpen = false;
+  const w = isMini ? MINI_W : FULL_W;
+  const h = isMini ? MINI_H : FULL_H;
+  const pos = getDefaultDockedPos(w, h);
+  mainWin.setBounds({ x: pos.x, y: pos.y, width: w, height: h }, false);
+  if (!mainWin.isVisible()) mainWin.show();
+  mainWin.focus();
+  savePetPatch({ x: pos.x, y: pos.y });
+  buildTrayMenu();
+}
+
+function startLiveStateWatcher() {
+  clearInterval(liveWatchTimer);
+  try {
+    const stat = fs.statSync(LIVE_STATE_PATH);
+    lastLiveMtime = stat.mtimeMs;
+    liveSources.antigravity = normalizeLivePayload(readJsonSafe(LIVE_STATE_PATH, null), 'antigravity');
+  } catch {
+    lastLiveMtime = 0;
+  }
+  try {
+    const cxStat = fs.statSync(CODEX_LIVE_STATE_PATH);
+    lastCodexMtime = cxStat.mtimeMs;
+    liveSources.codex = normalizeLivePayload(readJsonSafe(CODEX_LIVE_STATE_PATH, null), 'codex');
+  } catch {
+    lastCodexMtime = 0;
+  }
+  try {
+    const cStat = fs.statSync(CONTROL_PATH);
+    lastControlMtime = cStat.mtimeMs;
+  } catch {
+    lastControlMtime = 0;
+  }
+  lastFormsSig = getFormsSignature();
+  formsCheckTick = 0;
+
+  liveWatchTimer = setInterval(() => {
+    if (!mainWin || mainWin.isDestroyed()) return;
+
+    fs.stat(LIVE_STATE_PATH, (err, stat) => {
+      if (err || !stat) return;
+      if (stat.mtimeMs !== lastLiveMtime) {
+        lastLiveMtime = stat.mtimeMs;
+        const data = normalizeLivePayload(readJsonSafe(LIVE_STATE_PATH, null), 'antigravity');
+        if (data && mainWin && !mainWin.isDestroyed()) {
+          liveSources.antigravity = data;
+          mainWin.webContents.send('hajimi:live-state', { ...data, sources: { ...liveSources } });
+        }
+      }
+    });
+
+    fs.stat(CODEX_LIVE_STATE_PATH, (err, stat) => {
+      if (err || !stat) return;
+      if (stat.mtimeMs !== lastCodexMtime) {
+        lastCodexMtime = stat.mtimeMs;
+        const data = normalizeLivePayload(readJsonSafe(CODEX_LIVE_STATE_PATH, null), 'codex');
+        if (data && mainWin && !mainWin.isDestroyed()) {
+          liveSources.codex = data;
+          mainWin.webContents.send('hajimi:live-state', { ...data, sources: { ...liveSources } });
+        }
+      }
+    });
+
+    formsCheckTick++;
+    if (formsCheckTick >= 3) {
+      formsCheckTick = 0;
+      const nextSig = getFormsSignature();
+      if (nextSig !== lastFormsSig) {
+        lastFormsSig = nextSig;
+        appendLog('forms directory change detected; hot-reloading forms');
+        broadcastFormsUpdated();
+      }
+    }
+
+    fs.stat(CONTROL_PATH, (err, stat) => {
+      if (err || !stat) return;
+      if (stat.mtimeMs !== lastControlMtime) {
+        lastControlMtime = stat.mtimeMs;
+        const ctrl = readJsonSafe(CONTROL_PATH, null);
+        if (ctrl && ctrl.action === 'quit' && typeof ctrl.ts === 'number' && ctrl.ts > lastControlTs) {
+          lastControlTs = ctrl.ts;
+          if (loadPetState().autoExitWithAntigravity !== false) {
+            quitGracefully(ctrl.reason || 'binder-control');
+          } else {
+            appendLog('ignored binder quit signal (autoExitWithAntigravity=false)');
+          }
+        }
+      }
+    });
+  }, 800);
+}
+
+function createWindow() {
+  const saved = loadPetState();
+  isMini = VERIFY_FULL ? false : (VERIFY_MINI ? true : Boolean(saved.miniMode));
+  isTopmost = saved.alwaysOnTop !== false;
+  const w = isMini ? MINI_W : FULL_W;
+  const h = isMini ? MINI_H : FULL_H;
+  const def = getDefaultDockedPos(w, h);
+  const rawX = typeof saved.x === 'number' ? saved.x : def.x;
+  const rawY = typeof saved.y === 'number' ? saved.y : def.y;
+  const pos = clampToWorkArea(rawX, rawY, w, h);
+
+  mainWin = new BrowserWindow({
+    x: pos.x,
+    y: pos.y,
+    width: w,
+    height: h,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: isTopmost,
+    skipTaskbar: false,
+    backgroundColor: '#00000000',
+    icon: ICON_PATH,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  applyTopmost(mainWin, isTopmost);
+  mainWin.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2) appendLog(`console[${level}] ${message} (${sourceId}:${line})`);
+  });
+  mainWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    appendLog(`did-fail-load ${code} ${desc} ${url}`);
+  });
+  mainWin.once('ready-to-show', () => {
+    if (!mainWin || mainWin.isDestroyed()) return;
+    applyTopmost(mainWin, isTopmost);
+    mainWin.show();
+    mainWin.moveTop();
+  });
+  mainWin.on('show', () => {
+    if (isTopmost && mainWin && !mainWin.isDestroyed()) applyTopmost(mainWin, true);
+  });
+  mainWin.on('blur', () => {
+    if (isTopmost && mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) {
+      applyTopmost(mainWin, true);
+    }
+  });
+  if (VERIFY_CAPTURE_PATH) {
+    mainWin.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        try {
+          const img = await mainWin.webContents.capturePage();
+          fs.mkdirSync(path.dirname(VERIFY_CAPTURE_PATH), { recursive: true });
+          fs.writeFileSync(VERIFY_CAPTURE_PATH, img.toPNG());
+          const b = mainWin.getBounds();
+          console.log(`[VERIFY] saved=${VERIFY_CAPTURE_PATH} visible=${mainWin.isVisible()} bounds=${JSON.stringify(b)}`);
+        } catch (err) {
+          console.error('[VERIFY ERROR]', err);
+          appendLog(`verify error: ${err.message}`);
+        } finally {
+          isQuitting = true;
+          app.quit();
+        }
+      }, 1200);
+    });
+  }
+  mainWin.loadFile(path.join(__dirname, 'index.html'));
+
+  mainWin.on('moved', () => {
+    if (isZeroG || isModalOpen || !mainWin) return;
+    clearTimeout(moveSaveTimer);
+    moveSaveTimer = setTimeout(() => {
+      if (isZeroG || isModalOpen || !mainWin || mainWin.isDestroyed()) return;
+      const b = mainWin.getBounds();
+      savePetPatch({ x: b.x, y: b.y });
+    }, 250);
+  });
+
+  mainWin.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      mainWin.hide();
+      if (!hideNotified && tray && typeof tray.displayBalloon === 'function') {
+        hideNotified = true;
+        try {
+          tray.displayBalloon({
+            title: '哈基米桌宠仍在托盘陪伴中',
+            content: '点击右下角系统托盘图标可随时呼出，右键可退出。',
+          });
+        } catch {}
+      }
+      buildTrayMenu();
+    }
+  });
+}
+
+function createTray() {
+  try {
+    const icon = nativeImage.createFromPath(ICON_PATH);
+    tray = new Tray(icon.isEmpty() ? undefined : icon.resize({ width: 16, height: 16 }));
+    tray.setToolTip('哈基米 · 星穹幻梦桌宠 v3.3');
+    tray.on('click', () => toggleVisibility());
+    buildTrayMenu();
+  } catch (err) {
+    console.warn('[hajimi] tray init skipped:', err.message);
+  }
+}
+
+ipcMain.handle('hajimi:get-bootstrap', () => {
+  const petState = loadPetState();
+  const ag = normalizeLivePayload(readJsonSafe(LIVE_STATE_PATH, null), 'antigravity');
+  const cx = normalizeLivePayload(readJsonSafe(CODEX_LIVE_STATE_PATH, null), 'codex');
+  liveSources = { antigravity: ag, codex: cx };
+  const forms = loadFormsBundle();
+  return {
+    petState: {
+      ...petState,
+      theme: normalizeThemeMode(petState.theme),
+      sourceMode: normalizeSourceMode(petState.sourceMode),
+    },
+    systemTheme: getSystemTheme(),
+    liveState: getLatestLiveState(liveSources, normalizeSourceMode(petState.sourceMode)),
+    liveSources,
+    assets: forms.antigravity.assets,
+    forms,
+    verifyForm: VERIFY_FORM || null,
+    verifyState: VERIFY_STATE || null,
+    alwaysOnTop: petState.alwaysOnTop !== false,
+    miniMode: isMini,
+  };
+});
+
+ipcMain.handle('hajimi:save-state', (_e, patch) => {
+  const saved = savePetPatch(patch);
+  if (patch && (patch.theme !== undefined || patch.sourceMode !== undefined)) buildTrayMenu();
+  return saved;
+});
+ipcMain.handle('hajimi:set-source-mode', (_e, mode) => setSourceMode(mode));
+ipcMain.handle('hajimi:reload-forms', () => broadcastFormsUpdated());
+ipcMain.handle('hajimi:save-form-sprite', (_e, payload) => {
+  const formId = String(payload?.formId || '').trim().toLowerCase();
+  const slot = String(payload?.slot || '').trim();
+  const dataUrl = String(payload?.dataUrl || '');
+  if (!/^[a-z0-9_-]+$/.test(formId) || (formId === 'antigravity' && slot !== 'transform')) {
+    return { ok: false, error: 'Unsupported or protected formId' };
+  }
+  if (!Object.prototype.hasOwnProperty.call(SPRITE_FILE_MAP, slot)) {
+    return { ok: false, error: 'Invalid sprite slot' };
+  }
+  if (formId !== 'antigravity') {
+    const fm = readJsonSafe(path.join(FORMS_DIR, formId, 'form.json'), {});
+    const allowedSlots = Array.isArray(fm?.slots) ? fm.slots : null;
+    if (allowedSlots && !allowedSlots.includes(slot)) {
+      return { ok: false, error: `Slot ${slot} is not enabled for form ${formId}` };
+    }
+  }
+  const m = dataUrl.match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) {
+    return { ok: false, error: 'Expected PNG base64 data URL' };
+  }
+  let targetPath;
+  if (formId === 'antigravity') {
+    targetPath = path.join(SPRITES_DIR, SPRITE_FILE_MAP.transform);
+  } else {
+    const formDir = path.join(FORMS_DIR, formId);
+    const manifest = readJsonSafe(path.join(formDir, 'form.json'), {});
+    const spritesSubDir = (manifest && typeof manifest.spritesDir === 'string' && manifest.spritesDir.trim())
+      ? manifest.spritesDir.trim()
+      : 'sprites_512';
+    const fileName = (manifest && manifest.files && typeof manifest.files[slot] === 'string')
+      ? manifest.files[slot]
+      : SPRITE_FILE_MAP[slot];
+    targetPath = path.join(formDir, spritesSubDir, path.basename(fileName));
+  }
+  try {
+    writeBufferAtomic(targetPath, Buffer.from(m[1], 'base64'));
+    broadcastFormsUpdated();
+    appendLog(`saved form sprite ${formId}/${slot} -> ${targetPath}`);
+    return { ok: true, filePath: targetPath };
+  } catch (err) {
+    return { ok: false, error: err?.message || String(err) };
+  }
+});
+ipcMain.handle('hajimi:set-topmost', (_e, flag) => { setTopmost(flag); return loadPetState().alwaysOnTop !== false; });
+ipcMain.handle('hajimi:set-mini', (_e, flag) => setMiniMode(flag));
+ipcMain.handle('hajimi:set-modal', (_e, open) => { setModalExpanded(open); return true; });
+ipcMain.handle('hajimi:set-zerog', (_e, active) => setZeroG(active));
+ipcMain.on('hajimi:set-click-through', (_e, ignore) => {
+  if (!mainWin || !isZeroG) return;
+  mainWin.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+});
+ipcMain.handle('hajimi:reset-pos', () => { resetPosition(); return true; });
+ipcMain.handle('hajimi:hide', () => {
+  if (mainWin) mainWin.hide();
+  buildTrayMenu();
+  return true;
+});
+ipcMain.handle('hajimi:quit', () => {
+  quitGracefully('ipc-quit');
+  return true;
+});
+
+const gotLock = VERIFY_CAPTURE_PATH ? true : app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  if (!VERIFY_CAPTURE_PATH) {
+    app.on('second-instance', () => {
+      if (mainWin) {
+        if (!mainWin.isVisible()) mainWin.show();
+        if (mainWin.isMinimized()) mainWin.restore();
+        mainWin.focus();
+        buildTrayMenu();
+      }
+    });
+  }
+
+  app.whenReady().then(() => {
+    createWindow();
+    if (!VERIFY_CAPTURE_PATH) {
+      createTray();
+      startLiveStateWatcher();
+    }
+    nativeTheme.on('updated', () => {
+      const sys = getSystemTheme();
+      if (mainWin && !mainWin.isDestroyed()) {
+        mainWin.webContents.send('hajimi:command', { type: 'system-theme', value: sys });
+      }
+      buildTrayMenu();
+    });
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    clearInterval(liveWatchTimer);
+    try {
+      if (tray && !tray.isDestroyed()) tray.destroy();
+    } catch {}
+    tray = null;
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

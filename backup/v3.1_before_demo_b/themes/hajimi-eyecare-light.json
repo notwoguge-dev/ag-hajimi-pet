@@ -1,0 +1,62 @@
+{
+  "id": "hajimi-eyecare-light",
+  "label": "哈基米 · 星穹护眼",
+  "mode": "light",
+  "seeds": {
+    "background": "#F6F2FA",
+    "foreground": "#2E234A",
+    "primary": "#7348D6",
+    "primaryForeground": "#FFFFFF",
+    "codeForeground": "#5B21B6",
+    "sidebar": "#EFE9F7",
+    "sidebarStrong": "#E6DCF3",
+    "card": "#FFFFFFF8",
+    "cardStrong": "#FFFFFF",
+    "homeGlow": "#A78BFA2E",
+    "border": "#2E234A26",
+    "borderStrong": "#2E234A70",
+    "cardBorder": "#2E234A33",
+    "cardBorderStrong": "#2E234A88",
+    "link": "#8B2FC9",
+    "success": "#0F766E",
+    "warning": "#A16207",
+    "error": "#BE185D"
+  },
+  "syntax": {
+    "comment": "#6A5B8C",
+    "keyword": "#B8256A",
+    "function": "#6D3BD1",
+    "string": "#0F766E",
+    "number": "#A16207",
+    "constant": "#B8256A",
+    "className": "#5B21B6",
+    "property": "#6D28D9",
+    "operator": "#8B2FC9",
+    "punctuation": "#6A5B8C",
+    "tag": "#B8256A",
+    "attrName": "#6D3BD1",
+    "attrValue": "#0F766E",
+    "builtin": "#0369A1",
+    "variable": "#2E234A",
+    "regex": "#A16207",
+    "inserted": "#0F766E",
+    "deleted": "#BE185D"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/home-light.webp",
+      "rendering": "pixelated",
+      "opacity": 1
+    },
+    "chat": {
+      "src": "assets/chat-eyecare-light.svg",
+      "rendering": "auto",
+      "opacity": 1
+    },
+    "chatColumn": {
+      "src": "assets/col-eyecare-light.svg",
+      "rendering": "auto",
+      "opacity": 1
+    }
+  }
+}

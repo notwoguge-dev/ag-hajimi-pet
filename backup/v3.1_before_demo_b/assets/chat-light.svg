@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <pattern id="hjDots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14.0" cy="14.0" r="1.2" fill="#A78BFA" fill-opacity="0.100"/>
+    </pattern>
+    <radialGradient id="nb1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#C4B5FD" stop-opacity="0.280"/>
+      <stop offset="100%" stop-color="#F9F0FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nb2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F9A8D4" stop-opacity="0.220"/>
+      <stop offset="100%" stop-color="#F9F0FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nb3" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.200"/>
+      <stop offset="100%" stop-color="#F9F0FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="readVeil" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F9F0FF" stop-opacity="0"/>
+      <stop offset="20%" stop-color="#F9F0FF" stop-opacity="0.18"/>
+      <stop offset="30%" stop-color="#F9F0FF" stop-opacity="0.44"/>
+      <stop offset="70%" stop-color="#F9F0FF" stop-opacity="0.44"/>
+      <stop offset="80%" stop-color="#F9F0FF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#F9F0FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cm0" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#FF4DA6" stop-opacity="0"/><stop offset="66%" stop-color="#FF4DA6" stop-opacity="0.72"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/></linearGradient>
+    <linearGradient id="cm1" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0"/><stop offset="66%" stop-color="#7C3AED" stop-opacity="0.72"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/></linearGradient>
+    <linearGradient id="cm2" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#06B6D4" stop-opacity="0"/><stop offset="66%" stop-color="#06B6D4" stop-opacity="0.72"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/></linearGradient>
+    <linearGradient id="cm3" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#F59E0B" stop-opacity="0"/><stop offset="66%" stop-color="#F59E0B" stop-opacity="0.72"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/></linearGradient>
+    <linearGradient id="cm4" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#FF4DA6" stop-opacity="0"/><stop offset="66%" stop-color="#FF4DA6" stop-opacity="0.72"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/></linearGradient>
+    <linearGradient id="cm5" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0"/><stop offset="66%" stop-color="#7C3AED" stop-opacity="0.72"/><stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/></linearGradient>
+  </defs>
+
+  <rect width="1440" height="900" fill="#F9F0FF"/>
+
+  <!-- Breathing cosmic aurora nebulae (native SMIL) -->
+  <ellipse cx="270" cy="185" rx="350" ry="265" fill="url(#nb1)">
+    <animateTransform attributeName="transform" type="translate" values="0 0; 65 42; 0 0" dur="10s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.55; 1; 0.55" dur="10s" repeatCount="indefinite"/>
+  </ellipse>
+  <ellipse cx="1165" cy="720" rx="380" ry="290" fill="url(#nb2)">
+    <animateTransform attributeName="transform" type="translate" values="0 0; -68 -46; 0 0" dur="12s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.5; 1; 0.5" dur="12s" repeatCount="indefinite"/>
+  </ellipse>
+  <ellipse cx="720" cy="90" rx="430" ry="195" fill="url(#nb3)">
+    <animateTransform attributeName="transform" type="translate" values="-40 0; 40 24; -40 0" dur="14s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.48; 0.96; 0.48" dur="14s" repeatCount="indefinite"/>
+  </ellipse>
+
+  <!-- Ultra-soft sparse polka dots -->
+  <rect width="1440" height="900" fill="url(#hjDots)"/>
+
+  <!-- Pulsing constellations inside 1000x800-safe framing zone -->
+  <g opacity="0.36">
+    <animate attributeName="opacity" values="0.13; 0.36; 0.13" dur="5.2s" repeatCount="indefinite"/>
+    <g stroke="#8B5CF6" stroke-width="1.2" stroke-linecap="round" fill="none">
+      <polyline points="178,128 232,96 282,146 228,200 178,128"/>
+      <line x1="282" y1="146" x2="328" y2="118"/>
+      <polyline points="1116,718 1178,682 1236,734 1198,798 1140,774"/>
+    </g>
+    <g fill="#8B5CF6">
+      <circle cx="178" cy="128" r="2.2"/><circle cx="232" cy="96" r="2.6"/><circle cx="282" cy="146" r="2"/><circle cx="228" cy="200" r="2"/><circle cx="328" cy="118" r="1.8"/>
+      <circle cx="1116" cy="718" r="2"/><circle cx="1178" cy="682" r="2.6"/><circle cx="1236" cy="734" r="2.2"/><circle cx="1198" cy="798" r="2"/><circle cx="1140" cy="774" r="1.8"/>
+    </g>
+  </g>
+
+  <!-- Twinkling pixel micro-stars -->
+  <g>
+    <path d="M196.2 246.8h3.5v3.4h3.4v3.5h-3.4v3.4h-3.5v-3.4h-3.4v-3.5h3.4z" fill="#FF4DA6" opacity="0.68"><animate attributeName="opacity" values="0.15; 0.68; 0.15" dur="3.0s" begin="0.00s" repeatCount="indefinite"/></path>
+    <path d="M300.6 321.8h2.9v2.8h2.8v2.9h-2.8v2.8h-2.9v-2.8h-2.8v-2.9h2.8z" fill="#06B6D4" opacity="0.62"><animate attributeName="opacity" values="0.14; 0.62; 0.14" dur="3.8s" begin="0.55s" repeatCount="indefinite"/></path>
+    <path d="M170.4 583.4h3.1v3.0h3.0v3.1h-3.0v3.0h-3.1v-3.0h-3.0v-3.1h3.0z" fill="#7C3AED" opacity="0.62"><animate attributeName="opacity" values="0.14; 0.62; 0.14" dur="3.0s" begin="1.10s" repeatCount="indefinite"/></path>
+    <path d="M276.2 768.8h3.5v3.4h3.4v3.5h-3.4v3.4h-3.5v-3.4h-3.4v-3.5h3.4z" fill="#F59E0B" opacity="0.66"><animate attributeName="opacity" values="0.15; 0.66; 0.15" dur="3.8s" begin="1.65s" repeatCount="indefinite"/></path>
+    <path d="M1132.4 249.2h3.3v3.2h3.2v3.3h-3.2v3.2h-3.3v-3.2h-3.2v-3.3h3.2z" fill="#7C3AED" opacity="0.64"><animate attributeName="opacity" values="0.14; 0.64; 0.14" dur="3.0s" begin="2.20s" repeatCount="indefinite"/></path>
+    <path d="M1246.2 312.8h3.5v3.4h3.4v3.5h-3.4v3.4h-3.5v-3.4h-3.4v-3.5h3.4z" fill="#FF4DA6" opacity="0.68"><animate attributeName="opacity" values="0.15; 0.68; 0.15" dur="3.8s" begin="2.75s" repeatCount="indefinite"/></path>
+    <path d="M1150.6 561.8h2.9v2.8h2.8v2.9h-2.8v2.8h-2.9v-2.8h-2.8v-2.9h2.8z" fill="#06B6D4" opacity="0.62"><animate attributeName="opacity" values="0.14; 0.62; 0.14" dur="3.0s" begin="0.30s" repeatCount="indefinite"/></path>
+    <path d="M1260.4 759.2h3.3v3.2h3.2v3.3h-3.2v3.2h-3.3v-3.2h-3.2v-3.3h3.2z" fill="#F59E0B" opacity="0.64"><animate attributeName="opacity" values="0.14; 0.64; 0.14" dur="3.8s" begin="0.05s" repeatCount="indefinite"/></path>
+  </g>
+
+  <!-- Rising floating 4-point pixel stars -->
+  <g>
+    <g opacity="0"><path d="M183.3 752.2h5.3v5.1h5.1v5.3h-5.1v5.1h-5.3v-5.1h-5.1v-5.3h5.1z" fill="#FF4DA6"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -275" dur="6.6s" begin="0.0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.76; 0.68; 0" keyTimes="0; 0.18; 0.78; 1" dur="6.6s" begin="0.0s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M249.8 823.6h4.4v4.2h4.2v4.4h-4.2v4.2h-4.4v-4.2h-4.2v-4.4h4.2z" fill="#7C3AED"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -295" dur="7.8s" begin="1.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.70; 0.63; 0" keyTimes="0; 0.18; 0.78; 1" dur="7.8s" begin="1.5s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M316.2 684.6h3.7v3.6h3.6v3.7h-3.6v3.6h-3.7v-3.6h-3.6v-3.7h3.6z" fill="#F59E0B"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -250" dur="8.4s" begin="3.0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.68; 0.61; 0" keyTimes="0; 0.18; 0.78; 1" dur="8.4s" begin="3.0s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M216.0 484.0h4.1v4.0h4.0v4.1h-4.0v4.0h-4.1v-4.0h-4.0v-4.1h4.0z" fill="#06B6D4"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -265" dur="9.0s" begin="0.7s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.70; 0.63; 0" keyTimes="0; 0.18; 0.78; 1" dur="9.0s" begin="0.7s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M286.3 375.0h3.4v3.3h3.3v3.4h-3.3v3.3h-3.4v-3.3h-3.3v-3.4h3.3z" fill="#FF4DA6"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -225" dur="7.4s" begin="4.0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.68; 0.61; 0" keyTimes="0; 0.18; 0.78; 1" dur="7.4s" begin="4.0s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M149.9 613.8h4.2v4.1h4.1v4.2h-4.1v4.1h-4.2v-4.1h-4.1v-4.2h4.1z" fill="#7C3AED"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -270" dur="10.0s" begin="2.3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.66; 0.59; 0" keyTimes="0; 0.18; 0.78; 1" dur="10.0s" begin="2.3s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M340.2 834.8h3.5v3.4h3.4v3.5h-3.4v3.4h-3.5v-3.4h-3.4v-3.5h3.4z" fill="#06B6D4"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -250" dur="9.4s" begin="4.8s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.64; 0.58; 0" keyTimes="0; 0.18; 0.78; 1" dur="9.4s" begin="4.8s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M1121.5 812.6h5.0v4.9h4.9v5.0h-4.9v4.9h-5.0v-4.9h-4.9v-5.0h4.9z" fill="#06B6D4"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -285" dur="6.8s" begin="0.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.76; 0.68; 0" keyTimes="0; 0.18; 0.78; 1" dur="6.8s" begin="0.5s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M1193.8 733.6h4.4v4.2h4.2v4.4h-4.2v4.2h-4.4v-4.2h-4.2v-4.4h4.2z" fill="#FF4DA6"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -260" dur="8.0s" begin="2.0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.72; 0.65; 0" keyTimes="0; 0.18; 0.78; 1" dur="8.0s" begin="2.0s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M1256.1 634.4h3.8v3.7h3.7v3.8h-3.7v3.7h-3.8v-3.7h-3.7v-3.8h3.7z" fill="#F59E0B"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -245" dur="7.6s" begin="3.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.68; 0.61; 0" keyTimes="0; 0.18; 0.78; 1" dur="7.6s" begin="3.5s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M1146.0 454.0h4.1v4.0h4.0v4.1h-4.0v4.0h-4.1v-4.0h-4.0v-4.1h4.0z" fill="#7C3AED"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -250" dur="9.2s" begin="1.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.68; 0.61; 0" keyTimes="0; 0.18; 0.78; 1" dur="9.2s" begin="1.2s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M1226.2 364.8h3.5v3.4h3.4v3.5h-3.4v3.4h-3.5v-3.4h-3.4v-3.5h3.4z" fill="#06B6D4"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -225" dur="8.6s" begin="4.4s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.66; 0.59; 0" keyTimes="0; 0.18; 0.78; 1" dur="8.6s" begin="4.4s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M1281.8 823.4h4.5v4.4h4.4v4.5h-4.4v4.4h-4.5v-4.4h-4.4v-4.5h4.4z" fill="#FF4DA6"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -290" dur="10.2s" begin="2.8s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.68; 0.61; 0" keyTimes="0; 0.18; 0.78; 1" dur="10.2s" begin="2.8s" repeatCount="indefinite"/></g>
+    <g opacity="0"><path d="M1086.3 785.0h3.4v3.3h3.3v3.4h-3.3v3.3h-3.4v-3.3h-3.3v-3.4h3.3z" fill="#F59E0B"/><animateTransform attributeName="transform" type="translate" values="0 0; 0 -230" dur="9.4s" begin="5.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.64; 0.58; 0" keyTimes="0; 0.18; 0.78; 1" dur="9.4s" begin="5.2s" repeatCount="indefinite"/></g>
+  </g>
+
+  <!-- Frequent diagonal pixel shooting stars -->
+  <g>
+    <g opacity="0"><rect x="70" y="60.4" width="120" height="3.2" rx="1.6" fill="url(#cm0)" transform="rotate(26 190 62)"/><circle cx="190" cy="62" r="3.4" fill="#FF4DA6" fill-opacity="0.95"/><circle cx="190" cy="62" r="1.5" fill="#FFFFFF"/><animateTransform attributeName="transform" type="translate" values="0 0; 350 171; 374 183; 374 183" keyTimes="0; 0.36; 0.44; 1" dur="4.8s" begin="0.2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.80; 0.68; 0; 0" keyTimes="0; 0.06; 0.32; 0.44; 1" dur="4.8s" begin="0.2s" repeatCount="indefinite"/></g>
+    <g opacity="0"><rect x="416" y="36.4" width="114" height="3.2" rx="1.6" fill="url(#cm1)" transform="rotate(26 530 38)"/><circle cx="530" cy="38" r="3.4" fill="#7C3AED" fill-opacity="0.95"/><circle cx="530" cy="38" r="1.5" fill="#FFFFFF"/><animateTransform attributeName="transform" type="translate" values="0 0; 335 164; 359 176; 359 176" keyTimes="0; 0.36; 0.44; 1" dur="5.6s" begin="1.5s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.76; 0.65; 0; 0" keyTimes="0; 0.06; 0.32; 0.44; 1" dur="5.6s" begin="1.5s" repeatCount="indefinite"/></g>
+    <g opacity="0"><rect x="844" y="66.4" width="116" height="3.2" rx="1.6" fill="url(#cm2)" transform="rotate(26 960 68)"/><circle cx="960" cy="68" r="3.4" fill="#06B6D4" fill-opacity="0.95"/><circle cx="960" cy="68" r="1.5" fill="#FFFFFF"/><animateTransform attributeName="transform" type="translate" values="0 0; 345 168; 369 180; 369 180" keyTimes="0; 0.36; 0.44; 1" dur="6.2s" begin="2.8s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.76; 0.65; 0; 0" keyTimes="0; 0.06; 0.32; 0.44; 1" dur="6.2s" begin="2.8s" repeatCount="indefinite"/></g>
+    <g opacity="0"><rect x="106" y="328.4" width="104" height="3.2" rx="1.6" fill="url(#cm3)" transform="rotate(26 210 330)"/><circle cx="210" cy="330" r="3.4" fill="#F59E0B" fill-opacity="0.95"/><circle cx="210" cy="330" r="1.5" fill="#FFFFFF"/><animateTransform attributeName="transform" type="translate" values="0 0; 315 154; 339 166; 339 166" keyTimes="0; 0.36; 0.44; 1" dur="6.8s" begin="0.9s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.72; 0.61; 0; 0" keyTimes="0; 0.06; 0.32; 0.44; 1" dur="6.8s" begin="0.9s" repeatCount="indefinite"/></g>
+    <g opacity="0"><rect x="910" y="428.4" width="110" height="3.2" rx="1.6" fill="url(#cm4)" transform="rotate(26 1020 430)"/><circle cx="1020" cy="430" r="3.4" fill="#FF4DA6" fill-opacity="0.95"/><circle cx="1020" cy="430" r="1.5" fill="#FFFFFF"/><animateTransform attributeName="transform" type="translate" values="0 0; 305 149; 329 161; 329 161" keyTimes="0; 0.36; 0.44; 1" dur="7.4s" begin="3.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.74; 0.63; 0; 0" keyTimes="0; 0.06; 0.32; 0.44; 1" dur="7.4s" begin="3.6s" repeatCount="indefinite"/></g>
+    <g opacity="0"><rect x="78" y="618.4" width="102" height="3.2" rx="1.6" fill="url(#cm5)" transform="rotate(26 180 620)"/><circle cx="180" cy="620" r="3.4" fill="#7C3AED" fill-opacity="0.95"/><circle cx="180" cy="620" r="1.5" fill="#FFFFFF"/><animateTransform attributeName="transform" type="translate" values="0 0; 310 151; 334 163; 334 163" keyTimes="0; 0.36; 0.44; 1" dur="8.0s" begin="4.9s" repeatCount="indefinite"/><animate attributeName="opacity" values="0; 0.70; 0.59; 0; 0" keyTimes="0; 0.06; 0.32; 0.44; 1" dur="8.0s" begin="4.9s" repeatCount="indefinite"/></g>
+  </g>
+
+  <!-- Soft central reading-zone veil so prose & code remain effortless to read -->
+  <rect width="1440" height="900" fill="url(#readVeil)"/>
+</svg>

@@ -1,0 +1,42 @@
+{
+  "id": "codex",
+  "source": "codex",
+  "name": "Codex 形态",
+  "badge": "⚡ CODEX",
+  "brandTitle": "✦ 哈基米 · CODEX",
+  "miniLabel": "⚡ Codex",
+  "accent": "#10B981",
+  "accentSecondary": "#38BDF8",
+  "accentGlow": "rgba(16, 185, 129, 0.45)",
+  "stageTint": "radial-gradient(circle at 50% 60%, rgba(16, 185, 129, 0.28) 0%, rgba(56, 189, 248, 0.16) 58%, rgba(12, 24, 34, 0.90) 100%)",
+  "fallbackFilter": "",
+  "transformDurationMs": 900,
+  "allowedStates": [
+    "thinking",
+    "typing",
+    "tool",
+    "done"
+  ],
+  "slots": [
+    "thinking",
+    "typing",
+    "tool",
+    "done",
+    "transform"
+  ],
+  "spritesDir": "sprites_512",
+  "files": {
+    "thinking": "thinking_sheet.png",
+    "typing": "typing_sheet.png",
+    "tool": "tool_sheet.png",
+    "done": "done_sheet.png",
+    "transform": "transform_sheet.png"
+  },
+  "speech": {
+    "thinking": "Codex 深度推演方案中… 🧠⚡",
+    "typing": "Codex 形态疾速改写代码中！💻⚡",
+    "tool": "Codex 正在调度终端工具链 🔧⚡",
+    "done": "Codex 本轮任务达成！漂亮收工 ✨⚡",
+    "transform": "星光跃迁换装中！切换 Codex 形态 ⚡✨"
+  }
+}

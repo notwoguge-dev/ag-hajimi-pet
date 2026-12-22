@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="ecVeil" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B197FC" stop-opacity="0.16"/>
+      <stop offset="0.6%" stop-color="#93E5F8" stop-opacity="0.09"/>
+      <stop offset="2%" stop-color="#11101C" stop-opacity="0.40"/>
+      <stop offset="6%" stop-color="#11101C" stop-opacity="0.72"/>
+      <stop offset="94%" stop-color="#11101C" stop-opacity="0.72"/>
+      <stop offset="98%" stop-color="#11101C" stop-opacity="0.40"/>
+      <stop offset="99.4%" stop-color="#93E5F8" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#B197FC" stop-opacity="0.16"/>
+    </linearGradient>
+  </defs>
+  <rect width="1000" height="1000" fill="url(#ecVeil)"/>
+</svg>
