@@ -378,7 +378,8 @@
     html[data-theme="pastel"] .stage-cta.live-dot { color: #7C3AED; }
 
     .perch-right { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
-    .state-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .state-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+    .state-pill[data-state="fileEating"] { grid-column: span 3; }
     .state-pill { padding: 3.5px 2px; font-size: 10px; font-weight: 900; text-align: center; background: var(--pill-bg); color: var(--ink); white-space: nowrap; }
     .state-pill.active { background: #67E8F9; color: #2D1B54; }
     .state-pill[data-state="approval"].active { background: linear-gradient(135deg, #FFC845, #FF4DA6); color: #2D1B54; }
@@ -443,6 +444,21 @@
     }
     .mini-canvas-wrap:active { cursor: grabbing; }
     .mini-canvas-wrap canvas { width: 194px; height: 194px; filter: drop-shadow(0 6px 10px rgba(9, 6, 23, 0.45)); pointer-events: none; }
+
+    .file-feed-target { outline: 2px dashed #ffd6a6; outline-offset: -5px; border-radius: 18px; }
+    .file-feed-bite { position: fixed; z-index: 9999; pointer-events: none; font-size: 30px; transform: translate(-50%, -50%); filter: drop-shadow(0 2px 5px #5a3659); }
+    .file-feed-bite.swallow { animation: file-swallow .55s ease-in forwards; }
+    #file-feed-picker { position: fixed; z-index: 180; width: min(248px, calc(100vw - 16px)); padding: 12px; background: var(--frame-bg); color: var(--ink); border: 2px solid var(--border); border-radius: 16px; box-shadow: 3px 3px 0 var(--shadow); text-align: center; }
+    .file-feed-title { font-size: 15px; font-weight: 900; margin-bottom: 4px; }
+    .file-feed-filename { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; margin-bottom: 10px; }
+    .file-feed-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .file-feed-choice { font-weight: 900; font-size: 12px; padding: 8px 4px; border: 2px solid var(--border); border-radius: 9px; cursor: pointer; color: #2D1B54; }
+    .file-feed-choice.ag { background: #EAC5FF; }
+    .file-feed-choice.cx { background: #B6F5DC; }
+    .file-feed-cancel { margin-top: 7px; border: 0; background: transparent; color: var(--ink); font-size: 11px; cursor: pointer; padding: 3px 12px; }
+    .file-feed-choice:focus-visible, .file-feed-cancel:focus-visible { outline: 2px solid #FFC845; outline-offset: 2px; }
+
+    @keyframes file-swallow { to { opacity: 0; transform: translate(-50%, 25%) scale(.12) rotate(-35deg); } }
 
     /* Full-Desktop ZERO-G View */
     #zerog-pet {
@@ -552,6 +568,16 @@
     </div>
   </div>
 
+  <div id="file-feed-picker" class="hidden" role="dialog" aria-labelledby="file-feed-title">
+    <div id="file-feed-title" class="file-feed-title">叼给谁喵？</div>
+    <div id="file-feed-filename" class="file-feed-filename"></div>
+    <div class="file-feed-choices">
+      <button type="button" class="file-feed-choice ag" data-feed-destination="antigravity">✦ Antigravity</button>
+      <button type="button" class="file-feed-choice cx" data-feed-destination="codex">⚡ Codex</button>
+    </div>
+    <button type="button" class="file-feed-cancel" data-feed-destination="">取消投喂</button>
+  </div>
+
   <div id="drag-ghost"></div>
 
   <div id="wand-star">
@@ -612,14 +638,14 @@
       <!-- 3. 2×2 Animated Perch Dock + 4 States + 3×2 Toys -->
       <section id="perch-dock" class="perch-dock">
         <div class="q-card perch-card">
-          <div id="hajimi-perch" class="hajimi-perch" title="点击或左右滑动摸头贴贴！">
+          <div id="hajimi-perch" class="hajimi-perch" title="点击或滑动摸头 · 拖入文件选择智能体">
             <span class="corner-star-tl">✦</span>
             <span class="corner-star-br">✦</span>
             <span id="fps-badge" class="font-mono-code fps-badge">4.2 FPS</span>
             <div id="combo-badge" class="combo-badge hidden">×2 贴贴!</div>
             <div id="hajimi-speech" class="mini-speech perch-speech hidden"></div>
             <canvas id="hajimi-canvas" width="256" height="256" class="sprite-main pixel-canvas"></canvas>
-            <button id="btn-stage-batch" class="q-pill stage-cta">🎞️ 13套序列帧</button>
+            <button id="btn-stage-batch" class="q-pill stage-cta">🎞️ 14套序列帧</button>
           </div>
 
           <div class="perch-right">
@@ -636,6 +662,7 @@
               <button data-state="eating" class="state-pill q-pill">干饭</button>
               <button data-state="slacking" class="state-pill q-pill">摸鱼</button>
               <button data-state="sleepy" class="state-pill q-pill">打盹</button>
+              <button data-state="fileEating" class="state-pill q-pill">吃文件</button>
             </div>
 
             <div class="toy-grid">
@@ -673,7 +700,7 @@
   <!-- Mini Floating Mode -->
   <div id="mini-view" class="mini-view hidden">
     <div id="mini-speech" class="mini-speech mini-speech-pos hidden"></div>
-    <div id="mini-canvas-wrap" class="mini-canvas-wrap" title="拖动桌宠 · 点击摸头 · 双击展开面板">
+    <div id="mini-canvas-wrap" class="mini-canvas-wrap" title="拖动桌宠 · 点击摸头 · 双击展开 · 拖文件选择智能体">
       <canvas id="mini-canvas" width="256" height="256" class="pixel-canvas"></canvas>
     </div>
   </div>
@@ -694,7 +721,7 @@
         <input id="speed-slider" type="range" min="0.5" max="2.0" step="0.1" value="1.0" class="speed-slider" />
         <span id="speed-readout" class="font-mono-code speed-val">1.0x</span>
       </div>
-      <p id="modal-note" class="modal-note">已预装全部 12 套高清去底序列帧。随时拖入图片或 Ctrl+V 粘贴替换（兼容透明 / 白底 / 黑底）。</p>
+      <p id="modal-note" class="modal-note">已预装高清去底序列帧。随时拖入图片或 Ctrl+V 粘贴替换（兼容透明 / 白底 / 黑底）。</p>
       <div id="modal-slots-container" class="slots-list"></div>
       <div class="modal-foot">
         <button id="btn-reset-sprites" class="q-btn foot-btn">↺ 恢复当前形态磁盘素材</button>
@@ -706,6 +733,7 @@
   <div id="toast-box"></div>
 
   <script src="./source-arbiter.js"></script>
+  <script src="./file-feed-ui.js"></script>
   <script src="./renderer.js"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
   const STATE_KEYS = [
     'idle', 'typing', 'overload', 'tokenOut',
     'thinking', 'tool', 'approval', 'done',
-    'petting', 'eating', 'slacking', 'sleepy',
+    'petting', 'eating', 'fileEating', 'slacking', 'sleepy',
     'transform',
   ];
   const STATE_LABELS = {
@@ -18,6 +18,7 @@
     done: '完工 (Done)',
     petting: '摸头 (Petting)',
     eating: '干饭 (Eating)',
+    fileEating: '吃文件 (File Eating)',
     slacking: '摸鱼 (Slacking)',
     sleepy: '打盹 (Sleepy)',
     transform: '换装 (Transform)',
@@ -33,6 +34,7 @@
     done: '大功告成！抱紧大爱心蹦跳撒花喵~ 💖✨',
     petting: '呼噜呼噜~ 摸头好舒服喵！💖',
     eating: '嚼嚼嚼！金黄鲷鱼烧超香的喵~ 🐟',
+    fileEating: '啊呜~ 知识的味道！哈基米正在啃文件喵！',
     slacking: '趁羊总不注意偷偷逗会儿小金鱼喵~ 🐠',
     sleepy: '呼噜…深夜困困打盹中 Zzz… 💤',
     transform: '星光跃迁换装中！正在切换形态喵~ ✨🪄',
@@ -48,6 +50,7 @@
     done: 6.8,
     petting: 5.8,
     eating: 6.2,
+    fileEating: 3.2,
     slacking: 4.6,
     sleepy: 2.8,
     transform: 8.5,
@@ -63,6 +66,7 @@
     done: ['petting', 'idle'],
     petting: ['done', 'idle'],
     eating: ['done', 'idle'],
+    fileEating: ['eating', 'done', 'idle'],
     slacking: ['sleepy', 'idle'],
     sleepy: ['slacking', 'idle'],
     idle: ['thinking', 'done', 'tool'],
@@ -1092,6 +1096,8 @@
       ambientTimer = 0; spawnCanvasParticles(Math.random() < 0.65 ? '💖' : '✦', '#FF4DA6', 1, 'up');
     } else if (currentState === 'eating' && ambientTimer > 560) {
       ambientTimer = 0; spawnCanvasParticles(Math.random() < 0.55 ? '🐟' : '💖', '#FFC845', 1, 'up');
+    } else if (currentState === 'fileEating' && ambientTimer > 650) {
+      ambientTimer = 0; spawnCanvasParticles('✨', '#FFC845', 1, 'up');
     } else if (currentState === 'slacking' && ambientTimer > 950) {
       ambientTimer = 0; spawnCanvasParticles(Math.random() < 0.55 ? '🫧' : '🐠', '#67E8F9', 1, 'up');
     } else if (currentState === 'sleepy' && ambientTimer > 1350) {
@@ -1184,6 +1190,55 @@
     say(PET_LINES[Math.floor(Math.random() * PET_LINES.length)]);
     scheduleSave();
   }
+
+  let fileFeedActive = false;
+  let fileFeedChoosing = false;
+  window.HajimiFileFeed.bind({
+    getDropTarget(event) {
+      if (zeroGMode) return zerogPet.contains(event.target) ? zerogPet : null;
+      if (miniMode) return miniView.contains(event.target) ? miniCanvasWrap : null;
+      return hajimiPerch.contains(event.target) ? hajimiPerch : null;
+    },
+    isSpriteImportOpen: () => !spriteModal.classList.contains('hidden'),
+    onPickerChange(open) {
+      fileFeedChoosing = open;
+      if (zeroGMode) {
+        lastClickThrough = !open;
+        api.setClickThrough(!open);
+      }
+    },
+    say,
+    async onFeed(files, line, source) {
+      const destinationName = source === 'codex' ? 'Codex' : 'Antigravity';
+      const previousForm = activeForm;
+      const previousMood = currentState;
+      fileFeedActive = true;
+      cancelTransform();
+      touchActivity();
+      setForm('antigravity', { triggerMorph: false });
+      setState('fileEating', { lockMs: 2500, persist: false });
+      SFX.fish();
+      triggerJelly();
+      spawnCanvasParticles('✨', '#FFC845', 5, 'up');
+      say(line, 3000);
+      try {
+        const [result] = await Promise.all([api.feedFiles(files, source), new Promise(r => setTimeout(r, 1900))]);
+        if (result.preview) say(`嚼嚼~ 已叼给 ${destinationName} 的预览聊天喵 ✨`, 4200);
+        else if (result.ok) say(result.attached === result.count ? `嗝~ 已叼给 ${destinationName}，等你发话喵！` : `文件路径叼给 ${destinationName} 啦，等你发话喵！`, 4200);
+        else say('呜… 找不到新聊天的碗，文件还在原处喵！', 4200);
+      } catch {
+        say('咳咳… 这口没送进去，再试一次喵！', 4200);
+      } finally {
+        fileFeedActive = false;
+        manualLockUntil = 0;
+        const latest = sourceStates[activeSource];
+        const mood = latest ? arbiter.getEffectiveMood(latest, Date.now()) : previousMood;
+        const form = latest?.form || previousForm;
+        setForm(resolveVisualFormForMood(form, mood), { triggerMorph: false });
+        setState(STATE_KEYS.includes(mood) && mood !== 'transform' ? mood : 'idle', { persist: false });
+      }
+    }
+  });
 
   hajimiPerch.addEventListener('click', (e) => {
     if (e.target.closest('button')) return;
@@ -1318,7 +1373,7 @@
     }
     if (zeroGMode) {
       const r = zerogPet.getBoundingClientRect();
-      const over = zg.drag || (e.clientX >= r.left - 14 && e.clientX <= r.right + 14 && e.clientY >= r.top - 14 && e.clientY <= r.bottom + 40);
+      const over = fileFeedChoosing || zg.drag || (e.clientX >= r.left - 14 && e.clientX <= r.right + 14 && e.clientY >= r.top - 14 && e.clientY <= r.bottom + 40);
       const nextIgnore = !over;
       if (nextIgnore !== lastClickThrough) {
         lastClickThrough = nextIgnore;
@@ -1421,7 +1476,7 @@
   window.addEventListener('mouseup', () => { zg.drag = false; });
 
   // =======================================================================
-  // Top Bar Buttons & 12-State Manual Pills
+  // Top Bar Buttons & Manual Pills
   // =======================================================================
   async function toggleMini(force) {
     touchActivity();
@@ -1581,14 +1636,14 @@
       else if (s === 'typing' || s === 'tool') SFX.key();
       else if (s === 'done') SFX.fanfare();
       else if (s === 'approval') SFX.chime();
-      else if (s === 'eating') SFX.fish();
+      else if (s === 'eating' || s === 'fileEating') SFX.fish();
       else SFX.pet(1);
       say(getStateSpeech(s), 3200);
     });
   });
 
   // =======================================================================
-  // 12-State Multi-Form Sprite Manager Modal
+  // Multi-Form Sprite Manager Modal
   // =======================================================================
   function renderFormTabs() {
     const bar = $('form-tabs-bar');
@@ -1792,25 +1847,27 @@
     });
   }
 
+  // Sprite-import drags are valid only in the opened sprite manager.
+  const spriteDropOverlay = $('drop-overlay');
+  function clearSpriteDropOverlay() { spriteDropOverlay.style.display = 'none'; }
   window.addEventListener('dragover', (e) => {
-    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+    if (spriteModal.classList.contains('hidden')) { clearSpriteDropOverlay(); return; }
+    if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
       e.preventDefault();
-      $('drop-overlay').style.display = 'flex';
+      const images = Array.from(e.dataTransfer.items || []).some(item => item.kind === 'file' && item.type.startsWith('image/'));
+      spriteDropOverlay.style.display = images ? 'flex' : 'none';
+      e.dataTransfer.dropEffect = images ? 'copy' : 'none';
     }
   });
   window.addEventListener('dragleave', (e) => {
-    if (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) {
-      $('drop-overlay').style.display = 'none';
-    }
+    if (!e.relatedTarget || e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) clearSpriteDropOverlay();
   });
+  window.addEventListener('blur', clearSpriteDropOverlay);
   window.addEventListener('drop', (e) => {
-    if ($('drop-overlay').style.display === 'flex' || (e.dataTransfer && e.dataTransfer.files?.length)) {
-      e.preventDefault();
-      $('drop-overlay').style.display = 'none';
-      if (e.dataTransfer && e.dataTransfer.files?.length) {
-        handleBatchFiles(e.dataTransfer.files);
-      }
-    }
+    clearSpriteDropOverlay();
+    if (spriteModal.classList.contains('hidden') || !e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    handleBatchFiles(e.dataTransfer.files);
   });
 
   async function openModal() {
@@ -1823,6 +1880,7 @@
   }
 
   async function closeModal() {
+    clearSpriteDropOverlay();
     spriteModal.classList.add('hidden');
     await api.setModal(false);
   }
@@ -1907,7 +1965,7 @@
     isConflictActive = Boolean(decision.conflict);
     if (prevConflict !== isConflictActive) updateFormChrome();
 
-    if (!decision.winner || now < manualLockUntil || transformState.active) return false;
+    if (fileFeedActive || !decision.winner || now < manualLockUntil || transformState.active) return false;
 
     let winState = sourceStates[decision.winner];
     if (!winState) {
@@ -1956,7 +2014,7 @@
 
   function handleLiveState(data, { allowMorph = true } = {}) {
     const meta = syncSourceSnapshot(data);
-    if (!meta || meta.stale) return;
+    if (!meta || meta.stale || fileFeedActive) return;
     const { src, ts } = meta;
 
     const now = Date.now();
@@ -2151,7 +2209,7 @@
           : (bootData.verifyForm === 'codex' ? 'thinking' : 'idle'), { persist: false });
         say(bootData.verifyForm === 'codex'
           ? 'Codex 形态就绪！4 种工作状态已导入 ⚡'
-          : '13 态满血哈基米上线啦！✦', 5000);
+          : `${STATE_KEYS.length} 态满血哈基米上线啦！✦`, 5000);
       }
     } else {
       if (sourceMode === 'codex' || sourceMode === 'antigravity') {
@@ -2160,7 +2218,7 @@
       if (bootData.liveState) handleLiveState(bootData.liveState, { allowMorph: false });
       say(activeForm === 'codex'
         ? 'Codex 形态已接入！随时联动状态 ⚡'
-        : '13 态满血哈基米上线啦！快点新动作按钮试试喵~ ✦', 3600);
+        : `${STATE_KEYS.length} 态满血哈基米上线啦！快点新动作按钮试试喵~ ✦`, 3600);
     }
     requestAnimationFrame(mainAnimLoop);
   }

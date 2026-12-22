@@ -2,15 +2,20 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, nativeThem
 const path = require('node:path');
 const fs = require('node:fs');
 const arbiter = require('./source-arbiter.js');
+const { feedFiles } = require('./file-feed.cjs');
+const FEED_PREVIEW = process.argv.includes('--feed-preview');
+const FEED_DEV_LIVE = process.argv.includes('--feed-dev-live');
+const FEED_ISOLATED = FEED_PREVIEW || FEED_DEV_LIVE;
+if (FEED_ISOLATED) app.setPath('userData', path.join(app.getPath('temp'), FEED_PREVIEW ? 'hajimi-file-feed-preview' : 'hajimi-file-feed-live-test'));
 
-const STATE_DIR = 'D:\\Tools\\ag-hajimi-theme\\state';
+const STATE_DIR = FEED_ISOLATED ? path.join(app.getPath('userData'), 'state') : 'D:\\Tools\\ag-hajimi-theme\\state';
 const PET_STATE_PATH = path.join(STATE_DIR, 'pet_state.json');
 const LIVE_STATE_PATH = path.join(STATE_DIR, 'live_state.json');
 const CODEX_LIVE_STATE_PATH = path.join(STATE_DIR, 'codex_live_state.json');
 const CONTROL_PATH = path.join(STATE_DIR, 'binder_control.json');
 const APP_START_MS = Date.now();
-const SPRITES_DIR = 'D:\\Tools\\ag-hajimi-theme\\assets\\sprites_512';
-const FORMS_DIR = 'D:\\Tools\\ag-hajimi-theme\\assets\\forms';
+const SPRITES_DIR = FEED_ISOLATED ? path.join(__dirname, '..', 'assets', 'sprites_512') : 'D:\\Tools\\ag-hajimi-theme\\assets\\sprites_512';
+const FORMS_DIR = FEED_ISOLATED ? path.join(__dirname, '..', 'assets', 'forms') : 'D:\\Tools\\ag-hajimi-theme\\assets\\forms';
 const ICON_PATH = path.join(__dirname, 'icon.png');
 const LOG_PATH = path.join(STATE_DIR, 'pet_launch.log');
 
@@ -25,6 +30,7 @@ const SPRITE_FILE_MAP = {
   done: 'done_sheet.png',
   petting: 'petting_sheet.png',
   eating: 'eating_sheet.png',
+  fileEating: 'file_eating_sheet.png',
   slacking: 'slacking_sheet.png',
   sleepy: 'sleepy_sheet.png',
   transform: 'transform_sheet.png',
@@ -99,8 +105,8 @@ const DEFAULT_STATE = {
   tokenPct: 85,
   tempPct: 22,
   mood: 'idle',
-  sourceMode: 'auto',
-  activeForm: 'antigravity',
+  sourceMode: FEED_DEV_LIVE ? 'codex' : 'auto',
+  activeForm: FEED_DEV_LIVE ? 'codex' : 'antigravity',
   alwaysOnTop: true,
   autoExitWithAntigravity: true,
   miniMode: false,
@@ -798,7 +804,8 @@ function createWindow() {
   isTopmost = saved.alwaysOnTop !== false;
   const w = isMini ? MINI_W : FULL_W;
   const h = isMini ? MINI_H : FULL_H;
-  const def = getDefaultDockedPos(w, h);
+  const wa = screen.getPrimaryDisplay().workArea;
+  const def = FEED_ISOLATED ? { x: wa.x + 32, y: wa.y + Math.round((wa.height - h) / 2) } : getDefaultDockedPos(w, h);
   const rawX = typeof saved.x === 'number' ? saved.x : def.x;
   const rawY = typeof saved.y === 'number' ? saved.y : def.y;
   const pos = clampToWorkArea(rawX, rawY, w, h);
@@ -816,6 +823,7 @@ function createWindow() {
     fullscreenable: false,
     alwaysOnTop: isTopmost,
     skipTaskbar: false,
+    title: FEED_ISOLATED ? '哈基米 · 文件投喂独立测试' : undefined,
     backgroundColor: '#00000000',
     icon: ICON_PATH,
     webPreferences: {
@@ -906,6 +914,33 @@ function createTray() {
     console.warn('[hajimi] tray init skipped:', err.message);
   }
 }
+
+let feedingFiles = false;
+let previewDraftWindow = null;
+function showPreviewDraft(result) {
+  if (!previewDraftWindow || previewDraftWindow.isDestroyed()) {
+    previewDraftWindow = new BrowserWindow({ width: 580, height: 320, title: '哈基米 · 新聊天草稿预览', webPreferences: { contextIsolation: true, nodeIntegration: false } });
+  }
+  const escape = (value) => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  const agent = result.source === 'codex' ? 'Codex' : 'Antigravity';
+  const html = `<!doctype html><meta charset="utf-8"><style>body{font:15px 'Microsoft YaHei',sans-serif;background:#171826;color:#f4ecff;padding:22px}h2{font-size:18px}p{color:#c8bddb}textarea{box-sizing:border-box;width:100%;height:116px;border:1px solid #a47bb0;border-radius:12px;background:#222337;color:#f8f1ff;padding:12px;font:13px Consolas,monospace;resize:none}</style><h2>新聊天 · ${agent}（独立预览）</h2><p>哈基米刚叼来的文件路径，等待确认发出。</p><textarea readonly>${escape(result.draft)}</textarea>`;
+  previewDraftWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  previewDraftWindow.showInactive();
+}
+
+ipcMain.handle('hajimi:feed-files', async (event, files, source) => {
+  if (!mainWin || event.sender !== mainWin.webContents || feedingFiles) return { ok: false };
+  if (!['antigravity', 'codex'].includes(source)) return { ok: false };
+  feedingFiles = true;
+  try {
+    const result = await feedFiles(files, source, { preview: FEED_PREVIEW });
+    if (result.preview) showPreviewDraft(result);
+    return result;
+  } catch (error) {
+    appendLog(`[file-feed] ${error.message}`);
+    return { ok: false };
+  } finally { feedingFiles = false; }
+});
 
 ipcMain.handle('hajimi:get-bootstrap', () => {
   const petState = loadPetState();
@@ -1042,7 +1077,7 @@ if (!gotLock) {
     createWindow();
     if (!VERIFY_CAPTURE_PATH) {
       createTray();
-      startLiveStateWatcher();
+      if (!FEED_ISOLATED) startLiveStateWatcher();
     }
     nativeTheme.on('updated', () => {
       const sys = getSystemTheme();
