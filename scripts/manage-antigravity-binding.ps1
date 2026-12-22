@@ -4,6 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\antigravity-window.ps1"
 
 $RunKeyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunValueName = 'HajimiAntigravityBinder'
@@ -93,6 +94,7 @@ switch ($Action) {
         $binders = @(Get-BinderProcesses)
         $agProcs = [System.Diagnostics.Process]::GetProcessesByName('Antigravity')
         $agCount = $agProcs.Length
+        $agWindowOpen = Test-AntigravityRunning
         foreach ($p in $agProcs) { try { $p.Dispose() } catch {} }
 
         $codexCliProcs = [System.Diagnostics.Process]::GetProcessesByName('codex')
@@ -113,7 +115,7 @@ switch ($Action) {
         $petMain = @($pets | Where-Object { $_.CommandLine -notmatch '--type=' })
         $autoExit = Get-AutoExitSetting
 
-        Write-Host "=== Hajimi <-> Antigravity / Codex Binding Status ===" -ForegroundColor Magenta
+        Write-Host "=== Hajimi <-> Antigravity Lifecycle Status ===" -ForegroundColor Magenta
         if ($regVal) {
             Write-Host "HKCU Run      : Enabled ($regVal)"
         } else {
@@ -124,7 +126,7 @@ switch ($Action) {
         } else {
             Write-Host "Binder PID(s) : Not running"
         }
-        Write-Host "Antigravity   : $(if ($agCount -gt 0) { "Running ($agCount processes)" } else { 'Not running' })"
+        Write-Host "Antigravity   : $(if ($agWindowOpen) { "Window open ($agCount processes)" } else { "No window ($agCount processes)" })"
         Write-Host "Codex         : $(if (($codexCliCount + $codexAppCount) -gt 0) { "Running (cli=$codexCliCount, desktop=$codexAppCount)" } else { 'Not running' })"
         if ($petMain.Count -gt 0) {
             Write-Host ("Pet Main PID  : " + (($petMain | ForEach-Object { $_.ProcessId }) -join ', ') + " (total electron=$($pets.Count))")

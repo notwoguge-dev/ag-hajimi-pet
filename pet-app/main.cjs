@@ -564,7 +564,7 @@ function buildTrayMenu() {
       },
     },
     {
-      label: '随 Antigravity / Codex 自动退出',
+      label: '随 Antigravity 自动退出',
       type: 'checkbox',
       checked: st.autoExitWithAntigravity !== false,
       click: (item) => {
@@ -728,12 +728,9 @@ function startLiveStateWatcher() {
   } catch {
     lastCodexMtime = 0;
   }
-  try {
-    const cStat = fs.statSync(CONTROL_PATH);
-    lastControlMtime = cStat.mtimeMs;
-  } catch {
-    lastControlMtime = 0;
-  }
+  // A quit signal may arrive while the window is still initializing.
+  // Its timestamp is checked against APP_START_MS when it is first read.
+  lastControlMtime = 0;
   lastFormsSig = getFormsSignature();
   formsCheckTick = 0;
 
@@ -778,8 +775,9 @@ function startLiveStateWatcher() {
     fs.stat(CONTROL_PATH, (err, stat) => {
       if (err || !stat) return;
       if (stat.mtimeMs !== lastControlMtime) {
-        lastControlMtime = stat.mtimeMs;
         const ctrl = readJsonSafe(CONTROL_PATH, null);
+        if (!ctrl) return;
+        lastControlMtime = stat.mtimeMs;
         if (ctrl && ctrl.action === 'quit' && typeof ctrl.ts === 'number' && ctrl.ts > lastControlTs) {
           lastControlTs = ctrl.ts;
           if (loadPetState().autoExitWithAntigravity !== false) {

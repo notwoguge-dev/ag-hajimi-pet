@@ -39,46 +39,7 @@ function Write-BinderLog {
     } catch {}
 }
 
-function Test-AntigravityRunning {
-    $procs = [System.Diagnostics.Process]::GetProcessesByName('Antigravity')
-    try {
-        return ($procs.Length -gt 0)
-    } finally {
-        foreach ($p in $procs) {
-            try { $p.Dispose() } catch {}
-        }
-    }
-}
-
-function Test-CodexRunning {
-    $codexProcs = [System.Diagnostics.Process]::GetProcessesByName('codex')
-    $hasCodexCli = ($codexProcs.Length -gt 0)
-    foreach ($p in $codexProcs) {
-        try { $p.Dispose() } catch {}
-    }
-    if ($hasCodexCli) { return $true }
-
-    $gptProcs = [System.Diagnostics.Process]::GetProcessesByName('ChatGPT')
-    $hasGpt = ($gptProcs.Length -gt 0)
-    foreach ($p in $gptProcs) {
-        try { $p.Dispose() } catch {}
-    }
-    if (-not $hasGpt) { return $false }
-
-    try {
-        $cimProcs = Get-CimInstance Win32_Process -Filter "Name='ChatGPT.exe'" -ErrorAction SilentlyContinue
-        foreach ($cp in $cimProcs) {
-            if ($cp.ExecutablePath -and ($cp.ExecutablePath -match 'OpenAI\.Codex')) {
-                return $true
-            }
-        }
-    } catch {}
-    return $false
-}
-
-function Test-AnyHostRunning {
-    return ((Test-AntigravityRunning) -or (Test-CodexRunning))
-}
+. "$PSScriptRoot\antigravity-window.ps1"
 
 function Get-HajimiPetPids {
     $elProcs = [System.Diagnostics.Process]::GetProcessesByName('electron')
@@ -93,7 +54,7 @@ function Get-HajimiPetPids {
     try {
         $cimProcs = Get-CimInstance Win32_Process -Filter "Name='electron.exe'" -ErrorAction SilentlyContinue
         foreach ($cp in $cimProcs) {
-            if ($cp.CommandLine -and ($cp.CommandLine -match 'ag-hajimi-theme[\\/]pet-app')) {
+            if ($cp.ExecutablePath -eq $ElectronExe -and $cp.CommandLine -and ($cp.CommandLine -match 'ag-hajimi-theme[\\/]pet-app')) {
                 $results += [pscustomobject]@{
                     Pid = [int]$cp.ProcessId
                     IsMain = ($cp.CommandLine -notmatch '--type=')
@@ -136,19 +97,20 @@ function Write-JsonNoBom {
 
 function Start-HajimiPet {
     $existing = @(Get-HajimiPetPids)
-    if ($existing.Count -gt 0) {
+    if (@($existing | Where-Object IsMain).Count -gt 0) {
         Write-BinderLog "Pet already running (count=$($existing.Count)); skipping launch."
-        return
+        return $true
     }
     if (-not (Test-Path -LiteralPath $ElectronExe)) {
         Write-BinderLog "ERROR: Electron executable not found at $ElectronExe"
-        return
+        return $false
     }
     if (Test-Path -LiteralPath $ControlPath) {
         Remove-Item -LiteralPath $ControlPath -Force -ErrorAction SilentlyContinue
     }
     Start-Process -FilePath $ElectronExe -ArgumentList ('"' + $PetAppDir + '"') -WorkingDirectory $PetAppDir -WindowStyle Normal
     Write-BinderLog "Launched Hajimi pet."
+    return $true
 }
 
 function Stop-HajimiPetGracefully {
@@ -172,7 +134,8 @@ function Stop-HajimiPetGracefully {
     $deadline = [DateTime]::UtcNow.AddSeconds($ExitGraceSeconds)
     while ([DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Milliseconds 250
-        if (Test-AnyHostRunning) {
+        if ((Test-AntigravityRunning) -or -not (Test-AutoExitEnabled)) {
+            Remove-Item -LiteralPath $ControlPath -Force -ErrorAction SilentlyContinue
             Write-BinderLog "Host restarted during quit wait; aborting fallback stop."
             return
         }
@@ -183,7 +146,8 @@ function Stop-HajimiPetGracefully {
         }
     }
 
-    if (Test-AnyHostRunning) {
+    if ((Test-AntigravityRunning) -or -not (Test-AutoExitEnabled)) {
+        Remove-Item -LiteralPath $ControlPath -Force -ErrorAction SilentlyContinue
         Write-BinderLog "Host restarted before fallback stop; aborting."
         return
     }
@@ -197,44 +161,43 @@ function Stop-HajimiPetGracefully {
 }
 
 try {
-    $agStart = Test-AntigravityRunning
-    $cxStart = Test-CodexRunning
-    $hostRunning = ($agStart -or $cxStart)
+    $hostRunning = $false
     $hostGoneSince = $null
+    # Check for a pet left running before the binder started.
+    $pendingExit = $true
     $tick = 0
-    Write-BinderLog "Binder started (PID=$PID, antigravityRunning=$agStart, codexRunning=$cxStart)."
-
-    if ($hostRunning -and (@(Get-HajimiPetPids).Count -eq 0)) {
-        Start-HajimiPet
-    }
+    Write-BinderLog "Binder started (PID=$PID, lifecycle=antigravity-window-only)."
 
     while ($true) {
         try {
-            $nowAg = Test-AntigravityRunning
-            $nowCx = Test-CodexRunning
-            $nowRunning = ($nowAg -or $nowCx)
+            $nowRunning = Test-AntigravityRunning
             if ($nowRunning) {
                 $hostGoneSince = $null
+                $pendingExit = $false
                 if (-not $hostRunning) {
-                    $hostRunning = $true
-                    Write-BinderLog "Host launch detected (antigravity=$nowAg, codex=$nowCx)."
+                    Write-BinderLog "Antigravity window detected."
                     Start-Sleep -Milliseconds $StartDelayMs
-                    if (Test-AnyHostRunning) {
-                        Start-HajimiPet
+                    if (Test-AntigravityRunning) {
+                        $hostRunning = Start-HajimiPet
                     } else {
                         $hostRunning = $false
+                        $pendingExit = $true
                         Write-BinderLog "Host exited during start delay; skipping launch."
                     }
                 }
             } else {
                 if ($hostRunning) {
+                    $hostRunning = $false
+                    $pendingExit = $true
+                }
+                if ($pendingExit) {
                     if ($null -eq $hostGoneSince) {
                         $hostGoneSince = [DateTime]::UtcNow
-                        Write-BinderLog "All hosts exited (Antigravity & Codex); starting ${ExitGraceSeconds}s grace timer."
+                        Write-BinderLog "Antigravity window absent; starting ${ExitGraceSeconds}s grace timer."
                     } elseif (([DateTime]::UtcNow - $hostGoneSince).TotalSeconds -ge $ExitGraceSeconds) {
-                        $hostRunning = $false
-                        $hostGoneSince = $null
                         Stop-HajimiPetGracefully
+                        $pendingExit = (Test-AutoExitEnabled) -and (@(Get-HajimiPetPids).Count -gt 0) -and -not (Test-AntigravityRunning)
+                        $hostGoneSince = $null
                     }
                 }
             }
