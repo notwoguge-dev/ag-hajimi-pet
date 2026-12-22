@@ -1,10 +1,13 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('hajimiDesktop', {
+  feedFiles: (files, source) => ipcRenderer.invoke('hajimi:feed-files', files.map(file => webUtils.getPathForFile(file)), source),
   getBootstrap: () => ipcRenderer.invoke('hajimi:get-bootstrap'),
   saveState: (patch) => ipcRenderer.invoke('hajimi:save-state', patch),
   setTopmost: (flag) => ipcRenderer.invoke('hajimi:set-topmost', flag),
   setMini: (flag) => ipcRenderer.invoke('hajimi:set-mini', flag),
+  setMiniScale: (scale) => ipcRenderer.invoke('hajimi:set-mini-scale', scale),
+  showMiniMenu: () => ipcRenderer.invoke('hajimi:show-mini-menu'),
   dragMini: (phase, offset) => ipcRenderer.send('hajimi:drag-mini', phase, offset),
   setModal: (open) => ipcRenderer.invoke('hajimi:set-modal', open),
   setZeroG: (active) => ipcRenderer.invoke('hajimi:set-zerog', active),

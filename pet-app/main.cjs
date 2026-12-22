@@ -2,15 +2,20 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, nativeThem
 const path = require('node:path');
 const fs = require('node:fs');
 const arbiter = require('./source-arbiter.js');
+const { feedFiles } = require('./file-feed.cjs');
+const FEED_PREVIEW = process.argv.includes('--feed-preview');
+const FEED_DEV_LIVE = process.argv.includes('--feed-dev-live');
+const FEED_ISOLATED = FEED_PREVIEW || FEED_DEV_LIVE;
+if (FEED_ISOLATED) app.setPath('userData', path.join(app.getPath('temp'), FEED_PREVIEW ? 'hajimi-file-feed-preview' : 'hajimi-file-feed-live-test'));
 
-const STATE_DIR = 'D:\\Tools\\ag-hajimi-theme\\state';
+const STATE_DIR = FEED_ISOLATED ? path.join(app.getPath('userData'), 'state') : 'D:\\Tools\\ag-hajimi-theme\\state';
 const PET_STATE_PATH = path.join(STATE_DIR, 'pet_state.json');
 const LIVE_STATE_PATH = path.join(STATE_DIR, 'live_state.json');
 const CODEX_LIVE_STATE_PATH = path.join(STATE_DIR, 'codex_live_state.json');
 const CONTROL_PATH = path.join(STATE_DIR, 'binder_control.json');
 const APP_START_MS = Date.now();
-const SPRITES_DIR = 'D:\\Tools\\ag-hajimi-theme\\assets\\sprites_512';
-const FORMS_DIR = 'D:\\Tools\\ag-hajimi-theme\\assets\\forms';
+const SPRITES_DIR = FEED_ISOLATED ? path.join(__dirname, '..', 'assets', 'sprites_512') : 'D:\\Tools\\ag-hajimi-theme\\assets\\sprites_512';
+const FORMS_DIR = FEED_ISOLATED ? path.join(__dirname, '..', 'assets', 'forms') : 'D:\\Tools\\ag-hajimi-theme\\assets\\forms';
 const ICON_PATH = path.join(__dirname, 'icon.png');
 const LOG_PATH = path.join(STATE_DIR, 'pet_launch.log');
 
@@ -25,6 +30,7 @@ const SPRITE_FILE_MAP = {
   done: 'done_sheet.png',
   petting: 'petting_sheet.png',
   eating: 'eating_sheet.png',
+  fileEating: 'file_eating_sheet.png',
   slacking: 'slacking_sheet.png',
   sleepy: 'sleepy_sheet.png',
   transform: 'transform_sheet.png',
@@ -83,11 +89,13 @@ const VERIFY_FORM = getArgValue('--verify-form=');
 const VERIFY_STATE = getArgValue('--verify-state=');
 const VERIFY_MINI = process.argv.includes('--verify-mini');
 const VERIFY_FULL = process.argv.includes('--verify-full');
+const VERIFY_HOVER = process.argv.includes('--verify-hover');
+const VERIFY_SCALE = getArgValue('--verify-scale=');
 
 const FULL_W = 524;
-const FULL_H = 426;
-const MINI_W = 280;
-const MINI_H = 264;
+const FULL_H = 442;
+const MINI_W = 368;
+const MINI_H = 344;
 const MODAL_W = 524;
 const MODAL_H = 660;
 
@@ -99,11 +107,12 @@ const DEFAULT_STATE = {
   tokenPct: 85,
   tempPct: 22,
   mood: 'idle',
-  sourceMode: 'auto',
-  activeForm: 'antigravity',
+  sourceMode: FEED_DEV_LIVE ? 'codex' : 'auto',
+  activeForm: FEED_DEV_LIVE ? 'codex' : 'antigravity',
   alwaysOnTop: true,
   autoExitWithAntigravity: true,
   miniMode: false,
+  miniScale: 1.0,
   manualLockUntil: 0,
   x: null,
   y: null,
@@ -116,9 +125,25 @@ let isQuitting = false;
 let isZeroG = false;
 let isModalOpen = false;
 let isMini = false;
+let miniScale = 1.0;
 let isTopmost = true;
 let miniDragOffset = null;
 let dockedBounds = null;
+
+function normalizeMiniScale(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 1.0;
+  return Math.round(Math.max(0.75, Math.min(1.4, n)) * 100) / 100;
+}
+
+function getMiniWindowSize(scale = miniScale) {
+  const s = normalizeMiniScale(scale);
+  const wrap = Math.round(200 * s);
+  return {
+    width: Math.max(MINI_W, wrap + 168),
+    height: wrap + 144,
+  };
+}
 
 function applyTopmost(win, flag) {
   if (!win || win.isDestroyed()) return;
@@ -270,6 +295,7 @@ function savePetPatch(patch) {
       'alwaysOnTop',
       'autoExitWithAntigravity',
       'miniMode',
+      'miniScale',
       'manualLockUntil',
       'x',
       'y',
@@ -277,6 +303,7 @@ function savePetPatch(patch) {
       if (patch[key] !== undefined) {
         if (key === 'theme') next[key] = normalizeThemeMode(patch[key]);
         else if (key === 'sourceMode') next[key] = normalizeSourceMode(patch[key]);
+        else if (key === 'miniScale') next[key] = normalizeMiniScale(patch[key]);
         else next[key] = patch[key];
       }
     }
@@ -332,7 +359,7 @@ function loadFormsBundle() {
       source: 'antigravity',
       name: '星穹哈基米 (AG)',
       badge: '✦ AG',
-      brandTitle: '✦ 哈基米 OS v3.3',
+      brandTitle: '✦ 哈基米 OS v3.4',
       miniLabel: '⠿ 哈基米',
       accent: '#FF4DA6',
       accentSecondary: '#A78BFA',
@@ -625,8 +652,9 @@ function setMiniMode(flag) {
   isModalOpen = false;
   const b = mainWin.getBounds();
   const anchorBottom = b.y + b.height;
-  const targetW = nextMini ? MINI_W : FULL_W;
-  const targetH = nextMini ? MINI_H : FULL_H;
+  const miniSize = getMiniWindowSize(miniScale);
+  const targetW = nextMini ? miniSize.width : FULL_W;
+  const targetH = nextMini ? miniSize.height : FULL_H;
   const clamped = clampToWorkArea(b.x, anchorBottom - targetH, targetW, targetH);
   isMini = nextMini;
   mainWin.setBounds({ x: clamped.x, y: clamped.y, width: targetW, height: targetH }, false);
@@ -634,6 +662,116 @@ function setMiniMode(flag) {
   savePetPatch({ miniMode: isMini, x: clamped.x, y: clamped.y });
   buildTrayMenu();
   return isMini;
+}
+
+function setMiniScale(scale) {
+  const next = normalizeMiniScale(scale);
+  if (!mainWin || mainWin.isDestroyed() || !isMini || isZeroG || isModalOpen || miniDragOffset || feedingFiles) {
+    return miniScale;
+  }
+  if (next === miniScale) return miniScale;
+  const b = mainWin.getBounds();
+  const centerX = b.x + b.width / 2;
+  const anchorBottom = b.y + b.height;
+  miniScale = next;
+  const size = getMiniWindowSize(miniScale);
+  const clamped = clampToWorkArea(centerX - size.width / 2, anchorBottom - size.height, size.width, size.height);
+  mainWin.setBounds({ x: clamped.x, y: clamped.y, width: size.width, height: size.height }, false);
+  if (isTopmost) applyTopmost(mainWin, true);
+  savePetPatch({ miniScale, x: clamped.x, y: clamped.y });
+  return miniScale;
+}
+
+function sendCommand(cmd) {
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('hajimi:command', cmd);
+  }
+}
+
+function showMiniContextMenu() {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  const st = loadPetState();
+  const srcMode = normalizeSourceMode(st.sourceMode);
+  const sizePresets = [
+    { label: '0.75x (迷你)', value: 0.75 },
+    { label: '1.00x (默认)', value: 1.0 },
+    { label: '1.20x (稍大)', value: 1.2 },
+    { label: '1.40x (超大)', value: 1.4 },
+  ];
+  const menu = Menu.buildFromTemplate([
+    { label: '🐟 喂鲷鱼烧 (+35% Token)', click: () => sendCommand({ type: 'toy', value: 'fish' }) },
+    { label: '🪙 喂星币 (+50% Token)', click: () => sendCommand({ type: 'toy', value: 'coin' }) },
+    { label: '❄️ 散热扇降温', click: () => sendCommand({ type: 'toy', value: 'cool' }) },
+    { label: '⚡ 超频咖啡', click: () => sendCommand({ type: 'toy', value: 'overclock' }) },
+    { type: 'separator' },
+    { label: '🪄 换装变身 (AG ↔ Codex)', click: () => sendCommand({ type: 'trigger-transform' }) },
+    { label: '🪐 全屏反重力漫游', click: () => sendCommand({ type: 'zerog', value: true }) },
+    {
+      label: '形态与状态源',
+      submenu: [
+        {
+          label: '🔄 自动联动（同时工作时优先 AG）',
+          type: 'radio',
+          checked: srcMode === 'auto',
+          click: () => setSourceMode('auto'),
+        },
+        {
+          label: '✦ 锁定 Antigravity 形态',
+          type: 'radio',
+          checked: srcMode === 'antigravity',
+          click: () => setSourceMode('antigravity'),
+        },
+        {
+          label: '⚡ 锁定 Codex 形态',
+          type: 'radio',
+          checked: srcMode === 'codex',
+          click: () => setSourceMode('codex'),
+        },
+      ],
+    },
+    { type: 'separator' },
+    {
+      label: '🔍 小宠大小',
+      submenu: sizePresets.map((p) => ({
+        label: p.label,
+        type: 'radio',
+        checked: Math.abs(miniScale - p.value) < 0.04,
+        click: () => {
+          const actual = setMiniScale(p.value);
+          sendCommand({ type: 'mini-scale', value: actual });
+        },
+      })),
+    },
+    {
+      label: '🔊 8-bit 音效',
+      type: 'checkbox',
+      checked: Boolean(st.sound),
+      click: () => sendCommand({ type: 'toggle-sfx' }),
+    },
+    {
+      label: '📌 始终置顶',
+      type: 'checkbox',
+      checked: isTopmost,
+      click: (item) => setTopmost(item.checked),
+    },
+    { type: 'separator' },
+    {
+      label: '⬆️ 展开完整面板',
+      click: () => {
+        setMiniMode(false);
+        sendCommand({ type: 'mini', value: false });
+      },
+    },
+    { label: '📍 归位左下角', click: () => resetPosition() },
+    {
+      label: '🙈 隐藏到托盘',
+      click: () => {
+        if (mainWin && !mainWin.isDestroyed()) mainWin.hide();
+        buildTrayMenu();
+      },
+    },
+  ]);
+  menu.popup({ window: mainWin });
 }
 
 function setModalExpanded(open) {
@@ -649,11 +787,12 @@ function setModalExpanded(open) {
     mainWin.setBounds({ x: clamped.x, y: clamped.y, width: MODAL_W, height: MODAL_H }, false);
   } else {
     isModalOpen = false;
+    const miniSize = getMiniWindowSize(miniScale);
     const restore = dockedBounds || {
       x: b.x,
-      y: b.y + b.height - (isMini ? MINI_H : FULL_H),
-      width: isMini ? MINI_W : FULL_W,
-      height: isMini ? MINI_H : FULL_H,
+      y: b.y + b.height - (isMini ? miniSize.height : FULL_H),
+      width: isMini ? miniSize.width : FULL_W,
+      height: isMini ? miniSize.height : FULL_H,
     };
     const clamped = clampToWorkArea(restore.x, restore.y, restore.width, restore.height);
     mainWin.setBounds({ x: clamped.x, y: clamped.y, width: restore.width, height: restore.height }, false);
@@ -687,10 +826,11 @@ function setZeroG(active) {
   } else {
     isZeroG = false;
     mainWin.setIgnoreMouseEvents(false);
+    const miniSize = getMiniWindowSize(miniScale);
     const restore = dockedBounds || {
-      ...getDefaultDockedPos(isMini ? MINI_W : FULL_W, isMini ? MINI_H : FULL_H),
-      width: isMini ? MINI_W : FULL_W,
-      height: isMini ? MINI_H : FULL_H,
+      ...getDefaultDockedPos(isMini ? miniSize.width : FULL_W, isMini ? miniSize.height : FULL_H),
+      width: isMini ? miniSize.width : FULL_W,
+      height: isMini ? miniSize.height : FULL_H,
     };
     const clamped = clampToWorkArea(restore.x, restore.y, restore.width, restore.height);
     mainWin.setBounds({ x: clamped.x, y: clamped.y, width: restore.width, height: restore.height }, false);
@@ -703,8 +843,9 @@ function resetPosition() {
   if (!mainWin) return;
   if (isZeroG) setZeroG(false);
   isModalOpen = false;
-  const w = isMini ? MINI_W : FULL_W;
-  const h = isMini ? MINI_H : FULL_H;
+  const miniSize = getMiniWindowSize(miniScale);
+  const w = isMini ? miniSize.width : FULL_W;
+  const h = isMini ? miniSize.height : FULL_H;
   const pos = getDefaultDockedPos(w, h);
   mainWin.setBounds({ x: pos.x, y: pos.y, width: w, height: h }, false);
   if (!mainWin.isVisible()) mainWin.show();
@@ -795,10 +936,13 @@ function startLiveStateWatcher() {
 function createWindow() {
   const saved = loadPetState();
   isMini = VERIFY_FULL ? false : (VERIFY_MINI ? true : Boolean(saved.miniMode));
+  miniScale = VERIFY_SCALE ? normalizeMiniScale(VERIFY_SCALE) : normalizeMiniScale(saved.miniScale);
   isTopmost = saved.alwaysOnTop !== false;
-  const w = isMini ? MINI_W : FULL_W;
-  const h = isMini ? MINI_H : FULL_H;
-  const def = getDefaultDockedPos(w, h);
+  const miniSize = getMiniWindowSize(miniScale);
+  const w = isMini ? miniSize.width : FULL_W;
+  const h = isMini ? miniSize.height : FULL_H;
+  const wa = screen.getPrimaryDisplay().workArea;
+  const def = FEED_ISOLATED ? { x: wa.x + 32, y: wa.y + Math.round((wa.height - h) / 2) } : getDefaultDockedPos(w, h);
   const rawX = typeof saved.x === 'number' ? saved.x : def.x;
   const rawY = typeof saved.y === 'number' ? saved.y : def.y;
   const pos = clampToWorkArea(rawX, rawY, w, h);
@@ -816,6 +960,7 @@ function createWindow() {
     fullscreenable: false,
     alwaysOnTop: isTopmost,
     skipTaskbar: false,
+    title: FEED_ISOLATED ? '哈基米 · 文件投喂独立测试' : undefined,
     backgroundColor: '#00000000',
     icon: ICON_PATH,
     webPreferences: {
@@ -899,13 +1044,40 @@ function createTray() {
   try {
     const icon = nativeImage.createFromPath(ICON_PATH);
     tray = new Tray(icon.isEmpty() ? undefined : icon.resize({ width: 16, height: 16 }));
-    tray.setToolTip('哈基米 · 星穹幻梦桌宠 v3.3');
+    tray.setToolTip('哈基米 · 星穹幻梦桌宠 v3.4');
     tray.on('click', () => toggleVisibility());
     buildTrayMenu();
   } catch (err) {
     console.warn('[hajimi] tray init skipped:', err.message);
   }
 }
+
+let feedingFiles = false;
+let previewDraftWindow = null;
+function showPreviewDraft(result) {
+  if (!previewDraftWindow || previewDraftWindow.isDestroyed()) {
+    previewDraftWindow = new BrowserWindow({ width: 580, height: 320, title: '哈基米 · 新聊天草稿预览', webPreferences: { contextIsolation: true, nodeIntegration: false } });
+  }
+  const escape = (value) => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  const agent = result.source === 'codex' ? 'Codex' : 'Antigravity';
+  const html = `<!doctype html><meta charset="utf-8"><style>body{font:15px 'Microsoft YaHei',sans-serif;background:#171826;color:#f4ecff;padding:22px}h2{font-size:18px}p{color:#c8bddb}textarea{box-sizing:border-box;width:100%;height:116px;border:1px solid #a47bb0;border-radius:12px;background:#222337;color:#f8f1ff;padding:12px;font:13px Consolas,monospace;resize:none}</style><h2>新聊天 · ${agent}（独立预览）</h2><p>哈基米刚叼来的文件路径，等待确认发出。</p><textarea readonly>${escape(result.draft)}</textarea>`;
+  previewDraftWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  previewDraftWindow.showInactive();
+}
+
+ipcMain.handle('hajimi:feed-files', async (event, files, source) => {
+  if (!mainWin || event.sender !== mainWin.webContents || feedingFiles) return { ok: false };
+  if (!['antigravity', 'codex'].includes(source)) return { ok: false };
+  feedingFiles = true;
+  try {
+    const result = await feedFiles(files, source, { preview: FEED_PREVIEW });
+    if (result.preview) showPreviewDraft(result);
+    return result;
+  } catch (error) {
+    appendLog(`[file-feed] ${error.message}`);
+    return { ok: false };
+  } finally { feedingFiles = false; }
+});
 
 ipcMain.handle('hajimi:get-bootstrap', () => {
   const petState = loadPetState();
@@ -926,8 +1098,10 @@ ipcMain.handle('hajimi:get-bootstrap', () => {
     forms,
     verifyForm: VERIFY_FORM || null,
     verifyState: VERIFY_STATE || null,
+    verifyHover: VERIFY_HOVER,
     alwaysOnTop: petState.alwaysOnTop !== false,
     miniMode: isMini,
+    miniScale,
   };
 });
 
@@ -984,6 +1158,8 @@ ipcMain.handle('hajimi:save-form-sprite', (_e, payload) => {
 });
 ipcMain.handle('hajimi:set-topmost', (_e, flag) => { setTopmost(flag); return loadPetState().alwaysOnTop !== false; });
 ipcMain.handle('hajimi:set-mini', (_e, flag) => setMiniMode(flag));
+ipcMain.handle('hajimi:set-mini-scale', (_e, scale) => setMiniScale(scale));
+ipcMain.handle('hajimi:show-mini-menu', () => { showMiniContextMenu(); return true; });
 ipcMain.on('hajimi:drag-mini', (event, phase, offset) => {
   if (!mainWin || mainWin.isDestroyed() || event.sender !== mainWin.webContents) return;
   if (phase === 'end') {
@@ -1042,7 +1218,7 @@ if (!gotLock) {
     createWindow();
     if (!VERIFY_CAPTURE_PATH) {
       createTray();
-      startLiveStateWatcher();
+      if (!FEED_ISOLATED) startLiveStateWatcher();
     }
     nativeTheme.on('updated', () => {
       const sys = getSystemTheme();

@@ -5,7 +5,7 @@ Usage:
     python prepare_form_assets.py --form codex [--bg auto|black|white|none] [--input <dir>]
 
 Auto-discovers raw sprite files in assets/forms/<form>/raw/ (or --input) matching
-the 12 canonical slot names with optional _raw/_sheet suffix and .png/.jpg/.jpeg/.webp.
+the canonical slot names with optional _raw/_sheet suffix and .png/.jpg/.jpeg/.webp.
 Outputs:
   - 1024x1024 PNGs -> assets/forms/<form>/sprites_1024/<file>
   - 512x512 PNGs   -> assets/forms/<form>/sprites_512/<file>
@@ -34,6 +34,7 @@ DEFAULT_FILES = {
     "done": "done_sheet.png",
     "petting": "petting_sheet.png",
     "eating": "eating_sheet.png",
+    "fileEating": "file_eating_sheet.png",
     "slacking": "slacking_sheet.png",
     "sleepy": "sleepy_sheet.png",
     "transform": "transform_sheet.png",
@@ -51,6 +52,8 @@ SLOT_ALIASES = {
     "done": "done",
     "petting": "petting",
     "eating": "eating",
+    "fileeating": "fileEating",
+    "file_eating": "fileEating",
     "slacking": "slacking",
     "sleepy": "sleepy",
     "transform": "transform",

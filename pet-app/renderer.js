@@ -4,7 +4,7 @@
   const STATE_KEYS = [
     'idle', 'typing', 'overload', 'tokenOut',
     'thinking', 'tool', 'approval', 'done',
-    'petting', 'eating', 'slacking', 'sleepy',
+    'petting', 'eating', 'fileEating', 'slacking', 'sleepy',
     'transform',
   ];
   const STATE_LABELS = {
@@ -18,6 +18,7 @@
     done: '完工 (Done)',
     petting: '摸头 (Petting)',
     eating: '干饭 (Eating)',
+    fileEating: '吃文件 (File Eating)',
     slacking: '摸鱼 (Slacking)',
     sleepy: '打盹 (Sleepy)',
     transform: '换装 (Transform)',
@@ -33,6 +34,7 @@
     done: '大功告成！抱紧大爱心蹦跳撒花喵~ 💖✨',
     petting: '呼噜呼噜~ 摸头好舒服喵！💖',
     eating: '嚼嚼嚼！金黄鲷鱼烧超香的喵~ 🐟',
+    fileEating: '啊呜~ 知识的味道！哈基米正在啃文件喵！',
     slacking: '趁羊总不注意偷偷逗会儿小金鱼喵~ 🐠',
     sleepy: '呼噜…深夜困困打盹中 Zzz… 💤',
     transform: '星光跃迁换装中！正在切换形态喵~ ✨🪄',
@@ -48,6 +50,7 @@
     done: 6.8,
     petting: 5.8,
     eating: 6.2,
+    fileEating: 3.2,
     slacking: 4.6,
     sleepy: 2.8,
     transform: 8.5,
@@ -63,6 +66,7 @@
     done: ['petting', 'idle'],
     petting: ['done', 'idle'],
     eating: ['done', 'idle'],
+    fileEating: ['eating', 'done', 'idle'],
     slacking: ['sleepy', 'idle'],
     sleepy: ['slacking', 'idle'],
     idle: ['thinking', 'done', 'tool'],
@@ -129,6 +133,20 @@
   }
   let alwaysOnTop = true;
   let miniMode = false;
+  let miniScale = 1.0;
+  let miniScaleFlashTimer = null;
+  let miniHoverTimer = null;
+  let miniHoverLeaveTimer = null;
+  let miniDragTilt = 0;
+  let miniDragTiltTarget = 0;
+  let miniLastDizzyAt = 0;
+  let miniGazeTarget = { x: 0, y: 0, rot: 0 };
+  let miniRubLastX = null;
+  let miniRubDist = 0;
+  let miniRubLastDir = 0;
+  let miniRubFlips = 0;
+  let miniRubLastMoveAt = 0;
+  let miniRubLastTriggerAt = 0;
   let zeroGMode = false;
   let wandMode = false;
   let swapSourceSlot = null;
@@ -159,6 +177,7 @@
   const miniCanvas = $('mini-canvas');
   const miniCtx = miniCanvas.getContext('2d');
   const miniCanvasWrap = $('mini-canvas-wrap');
+  const miniStage = $('mini-stage');
   const zerogPet = $('zerog-pet');
   const zerogCanvas = $('zerog-canvas');
   const zerogCtx = zerogCanvas.getContext('2d');
@@ -822,6 +841,34 @@
     miniView.classList.toggle('hidden', !miniMode || zeroGMode);
   }
 
+  function applyMiniScale(scale, { flash = false } = {}) {
+    const n = Number(scale);
+    miniScale = Number.isFinite(n) ? Math.round(Math.max(0.75, Math.min(1.4, n)) * 100) / 100 : 1.0;
+    document.documentElement.style.setProperty('--mini-wrap-size', `${Math.round(200 * miniScale)}px`);
+    document.documentElement.style.setProperty('--mini-canvas-size', `${Math.round(194 * miniScale)}px`);
+    if (flash) {
+      const scaleEl = $('mini-stat-scale');
+      const pillEl = $('mini-status-pill');
+      if (scaleEl) {
+        scaleEl.textContent = `🔍 ${Math.round(miniScale * 100)}%`;
+        scaleEl.classList.remove('hidden');
+      }
+      if (pillEl) pillEl.classList.add('scale-flash');
+      clearTimeout(miniScaleFlashTimer);
+      miniScaleFlashTimer = setTimeout(() => {
+        if (scaleEl) scaleEl.classList.add('hidden');
+        if (pillEl) pillEl.classList.remove('scale-flash');
+      }, 1400);
+    }
+  }
+
+  function syncMiniOrbUrgency() {
+    const coolOrb = $('mini-orb-cool');
+    const fishOrb = $('mini-orb-fish');
+    if (coolOrb) coolOrb.classList.toggle('orb-urgent', tempPct >= 85 || currentState === 'overload');
+    if (fishOrb) fishOrb.classList.toggle('orb-urgent', tokenPct <= 20 || currentState === 'tokenOut');
+  }
+
   function scheduleSave(immediate = false) {
     clearTimeout(saveTimer);
     const safeMood = currentState === 'transform' ? (transformState.pendingMood || 'idle') : currentState;
@@ -883,6 +930,7 @@
       spawnCanvasParticles('💖', '#FF4DA6', 6, 'up');
       spawnCanvasParticles('✨', '#FFC845', 6, 'up');
     }
+    syncMiniOrbUrgency();
     if (persist) scheduleSave(true);
   }
 
@@ -918,6 +966,13 @@
     const lv = Math.min(9, Math.floor(affinityXp / 100) + 1);
     $('affinity-label').textContent = `Lv.${lv} 星穹铲屎官`;
     $('affinity-bar').style.width = `${affinityXp % 100}%`;
+    const msToken = $('mini-stat-token');
+    const msTemp = $('mini-stat-temp');
+    const msLv = $('mini-stat-lv');
+    if (msToken) msToken.textContent = `🔋${tokenPct}%`;
+    if (msTemp) msTemp.textContent = `🌡️${tempPct}%`;
+    if (msLv) msLv.textContent = `Lv.${lv}`;
+    syncMiniOrbUrgency();
   }
 
   function getLiveFps() {
@@ -1092,6 +1147,8 @@
       ambientTimer = 0; spawnCanvasParticles(Math.random() < 0.65 ? '💖' : '✦', '#FF4DA6', 1, 'up');
     } else if (currentState === 'eating' && ambientTimer > 560) {
       ambientTimer = 0; spawnCanvasParticles(Math.random() < 0.55 ? '🐟' : '💖', '#FFC845', 1, 'up');
+    } else if (currentState === 'fileEating' && ambientTimer > 650) {
+      ambientTimer = 0; spawnCanvasParticles('✨', '#FFC845', 1, 'up');
     } else if (currentState === 'slacking' && ambientTimer > 950) {
       ambientTimer = 0; spawnCanvasParticles(Math.random() < 0.55 ? '🫧' : '🐠', '#67E8F9', 1, 'up');
     } else if (currentState === 'sleepy' && ambientTimer > 1350) {
@@ -1121,11 +1178,24 @@
       isTransformSprite: resolved.isTransformSprite,
     };
 
+    if (!miniDrag || !miniDrag.moved) {
+      miniDragTiltTarget *= 0.82;
+      if (Math.abs(miniDragTiltTarget) < 0.002) miniDragTiltTarget = 0;
+    }
+    miniDragTilt += (miniDragTiltTarget - miniDragTilt) * 0.22;
+    if (Math.abs(miniDragTilt) < 0.001) miniDragTilt = 0;
+
+    if (miniMode && !zeroGMode) {
+      wandOffset.x += (miniGazeTarget.x - wandOffset.x) * 0.16;
+      wandOffset.y += (miniGazeTarget.y - wandOffset.y) * 0.16;
+      wandOffset.rot += (miniGazeTarget.rot - wandOffset.rot) * 0.16;
+    }
+
     if (zeroGMode) {
       updateZeroGPhysics();
       drawSpriteOnCanvas(zerogCtx, zerogCanvas.width, zerogCanvas.height, resolved.frame, (zg.rot * Math.PI) / 180, resolved.filter, renderOpts);
     } else if (miniMode) {
-      drawSpriteOnCanvas(miniCtx, miniCanvas.width, miniCanvas.height, resolved.frame, 0, resolved.filter, renderOpts);
+      drawSpriteOnCanvas(miniCtx, miniCanvas.width, miniCanvas.height, resolved.frame, miniDragTilt, resolved.filter, renderOpts);
     } else {
       drawSpriteOnCanvas(hajimiCtx, hajimiCanvas.width, hajimiCanvas.height, resolved.frame, 0, resolved.filter, renderOpts);
     }
@@ -1153,8 +1223,28 @@
   // Petting, Eating, Parabolic Feeding, Drag-Feed, Wand
   // =======================================================================
   const PET_LINES = ['呼噜呼噜~ 摸头好舒服喵！💖', '贴贴~ 呆毛要翘起来啦！✦', '再摸两下干活翻倍喵！', '粉金异色瞳比心 ♥'];
+  const ZONE_PET_CONFIG = {
+    ears: {
+      lines: ['唔！别乱扯呆毛，信号要歪掉啦喵！⚡', '猫耳很敏感的！再戳要炸毛了喵~ 💢✨', '摸头可以，呆毛是本体天线不许拔！📡'],
+      particles: [['⚡', '#FFC845', 3], ['✦', '#FF4DA6', 2]],
+    },
+    cheek: {
+      lines: ['蹭蹭掌心~ 脸颊贴贴最舒服啦喵！💖', '呼噜呼噜…粉金异色瞳朝你比心 ♥', '再揉两下脸蛋干活效率翻倍喵！✨'],
+      particles: [['💖', '#FF4DA6', 4], ['🌸', '#F9A8D4', 2]],
+    },
+    belly: {
+      lines: ['咕噜咕噜~ 露肚皮给你揉，今天特许喵！💖', '痒痒的哈哈！别挠肚肚啦喵~ 😆'],
+      particles: [['💖', '#FF4DA6', 3], ['✦', '#FFC845', 3]],
+    },
+    tail: {
+      lines: ['喵呀！尾巴不能随便捏啦！💨', '偷偷戳我小翅膀干嘛喵~ ✨'],
+      particles: [['💨', '#67E8F9', 3], ['✨', '#FFC845', 2]],
+    },
+  };
 
-  function doPet() {
+  function doPet(options = {}) {
+    if (fileFeedActive || fileFeedChoosing) return;
+    const zone = options && typeof options.zone === 'string' ? options.zone : null;
     cancelTransform();
     if (activeForm !== 'antigravity') {
       setForm('antigravity', { triggerMorph: false });
@@ -1163,11 +1253,22 @@
     triggerJelly();
     petCombo++;
     clearTimeout(comboTimer);
-    comboTimer = setTimeout(() => { petCombo = 0; $('combo-badge').classList.add('hidden'); }, 2200);
+    comboTimer = setTimeout(() => {
+      petCombo = 0;
+      $('combo-badge').classList.add('hidden');
+      const mb = $('mini-combo-badge');
+      if (mb) mb.classList.add('hidden');
+    }, 2200);
     if (petCombo >= 2) {
+      const txt = `×${petCombo} 贴贴!`;
       const b = $('combo-badge');
-      b.textContent = `×${petCombo} 贴贴!`;
+      b.textContent = txt;
       b.classList.remove('hidden');
+      const mb = $('mini-combo-badge');
+      if (mb) {
+        mb.textContent = txt;
+        mb.classList.remove('hidden');
+      }
     }
     if (currentState === 'tokenOut') {
       SFX.cry();
@@ -1179,11 +1280,110 @@
     affinityXp += 12;
     renderBars();
     setState('petting', { lockMs: 2200, autoRevertMs: 2200, revertMood: 'idle', persist: false });
-    spawnCanvasParticles('💖', '#FF4DA6', 4, 'up');
-    spawnCanvasParticles('✦', '#FFC845', 2, 'up');
-    say(PET_LINES[Math.floor(Math.random() * PET_LINES.length)]);
+    const zc = zone ? ZONE_PET_CONFIG[zone] : null;
+    if (zc) {
+      zc.particles.forEach(([ch, col, cnt]) => spawnCanvasParticles(ch, col, cnt, 'up'));
+      say(zc.lines[Math.floor(Math.random() * zc.lines.length)]);
+    } else {
+      spawnCanvasParticles('💖', '#FF4DA6', 4, 'up');
+      spawnCanvasParticles('✦', '#FFC845', 2, 'up');
+      say(PET_LINES[Math.floor(Math.random() * PET_LINES.length)]);
+    }
     scheduleSave();
   }
+
+  function handleMiniClick(e) {
+    if (fileFeedActive || fileFeedChoosing) return;
+    if (currentState === 'overload') {
+      applyToy('cool');
+      return;
+    }
+    if (currentState === 'tokenOut') {
+      applyToy('fish');
+      return;
+    }
+    if (currentState === 'sleepy' || currentState === 'slacking') {
+      const wasSleepy = currentState === 'sleepy';
+      cancelTransform();
+      touchActivity();
+      SFX.chime();
+      triggerJelly();
+      setState('idle', { lockMs: 3000, persist: false });
+      spawnCanvasParticles('❗', '#FF4DA6', 2, 'up');
+      spawnCanvasParticles('✦', '#FFC845', 3, 'up');
+      say(wasSleepy
+        ? '喵呜？！被戳醒了！我没睡着，在后台编译呢… 😳'
+        : '啊呀被发现了！这就收起小金鱼回去干活喵！💦', 3000);
+      return;
+    }
+    const r = miniCanvasWrap.getBoundingClientRect();
+    const relX = r.width > 0 ? (e.clientX - r.left) / r.width : 0.5;
+    const relY = r.height > 0 ? (e.clientY - r.top) / r.height : 0.5;
+    let zone = 'belly';
+    if (relY < 0.36) zone = 'ears';
+    else if (relY < 0.62) zone = 'cheek';
+    else if (relX < 0.34 || relX > 0.66) zone = 'tail';
+    doPet({ zone });
+  }
+
+  let fileFeedActive = false;
+  let fileFeedChoosing = false;
+  window.HajimiFileFeed.bind({
+    getDropTarget(event) {
+      if (zeroGMode) return zerogPet.contains(event.target) ? zerogPet : null;
+      if (miniMode) return miniView.contains(event.target) ? miniCanvasWrap : null;
+      return hajimiPerch.contains(event.target) ? hajimiPerch : null;
+    },
+    isSpriteImportOpen: () => !spriteModal.classList.contains('hidden'),
+    onPickerChange(open) {
+      fileFeedChoosing = open;
+      if (open) {
+        clearTimeout(miniHoverTimer);
+        clearTimeout(miniHoverLeaveTimer);
+        miniView.classList.remove('hover-active');
+        miniGazeTarget = { x: 0, y: 0, rot: 0 };
+        resetMiniRub();
+      }
+      if (zeroGMode) {
+        lastClickThrough = !open;
+        api.setClickThrough(!open);
+      }
+    },
+    say,
+    async onFeed(files, line, source) {
+      const destinationName = source === 'codex' ? 'Codex' : 'Antigravity';
+      const previousForm = activeForm;
+      const previousMood = currentState;
+      fileFeedActive = true;
+      clearTimeout(miniHoverTimer);
+      clearTimeout(miniHoverLeaveTimer);
+      miniView.classList.remove('hover-active');
+      cancelTransform();
+      touchActivity();
+      setForm('antigravity', { triggerMorph: false });
+      setState('fileEating', { lockMs: 2500, persist: false });
+      SFX.fish();
+      triggerJelly();
+      spawnCanvasParticles('✨', '#FFC845', 5, 'up');
+      say(line, 3000);
+      try {
+        const [result] = await Promise.all([api.feedFiles(files, source), new Promise(r => setTimeout(r, 1900))]);
+        if (result.preview) say(`嚼嚼~ 已叼给 ${destinationName} 的预览聊天喵 ✨`, 4200);
+        else if (result.ok) say(result.attached === result.count ? `嗝~ 已叼给 ${destinationName}，等你发话喵！` : `文件路径叼给 ${destinationName} 啦，等你发话喵！`, 4200);
+        else say('呜… 找不到新聊天的碗，文件还在原处喵！', 4200);
+      } catch {
+        say('咳咳… 这口没送进去，再试一次喵！', 4200);
+      } finally {
+        fileFeedActive = false;
+        manualLockUntil = 0;
+        const latest = sourceStates[activeSource];
+        const mood = latest ? arbiter.getEffectiveMood(latest, Date.now()) : previousMood;
+        const form = latest?.form || previousForm;
+        setForm(resolveVisualFormForMood(form, mood), { triggerMorph: false });
+        setState(STATE_KEYS.includes(mood) && mood !== 'transform' ? mood : 'idle', { persist: false });
+      }
+    }
+  });
 
   hajimiPerch.addEventListener('click', (e) => {
     if (e.target.closest('button')) return;
@@ -1192,13 +1392,25 @@
   // Distinguish a drag from the existing click and double-click interactions.
   let miniDrag = null;
   let suppressMiniClick = false;
+  function resetMiniRub() {
+    miniRubLastX = null;
+    miniRubDist = 0;
+    miniRubLastDir = 0;
+    miniRubFlips = 0;
+  }
   miniCanvasWrap.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary || fileFeedChoosing) return;
     suppressMiniClick = false;
+    const now = performance.now();
     miniDrag = {
       pointerId: e.pointerId,
       screenX: e.screenX,
       screenY: e.screenY,
+      lastScreenX: e.screenX,
+      lastMoveAt: now,
+      shakeFlips: 0,
+      lastShakeDir: 0,
+      lastShakeAt: 0,
       offset: { x: e.clientX, y: e.clientY },
       moved: false,
     };
@@ -1210,25 +1422,147 @@
       if (Math.hypot(e.screenX - miniDrag.screenX, e.screenY - miniDrag.screenY) < 5) return;
       miniDrag.moved = true;
       suppressMiniClick = true;
+      clearTimeout(miniHoverTimer);
+      clearTimeout(miniHoverLeaveTimer);
+      miniView.classList.remove('hover-active');
+      miniGazeTarget = { x: 0, y: 0, rot: 0 };
+      resetMiniRub();
       api.dragMini('start', miniDrag.offset);
     } else {
+      const now = performance.now();
+      const dx = e.screenX - miniDrag.lastScreenX;
+      miniDrag.lastScreenX = e.screenX;
+      miniDrag.lastMoveAt = now;
+      miniDragTiltTarget = Math.max(-0.32, Math.min(0.32, dx * 0.018));
+      if (Math.abs(dx) >= 12) {
+        const dir = dx > 0 ? 1 : -1;
+        if (miniDrag.lastShakeDir !== 0 && dir !== miniDrag.lastShakeDir && now - miniDrag.lastShakeAt <= 450) {
+          miniDrag.shakeFlips++;
+        } else if (now - miniDrag.lastShakeAt > 450) {
+          miniDrag.shakeFlips = 0;
+        }
+        miniDrag.lastShakeDir = dir;
+        miniDrag.lastShakeAt = now;
+        if (miniDrag.shakeFlips >= 4 && now - miniLastDizzyAt > 3500) {
+          miniDrag.shakeFlips = 0;
+          miniLastDizzyAt = now;
+          SFX.cry();
+          triggerJelly();
+          spawnCanvasParticles('💫', '#FFC845', 4, 'up');
+          spawnCanvasParticles('🌀', '#67E8F9', 3, 'up');
+          say('呜哇别晃啦！猫脑 CPU 要摇成浆糊了喵~ 💫', 2800);
+        }
+      }
       api.dragMini('move');
     }
   });
   function finishMiniDrag(e) {
     if (!miniDrag || e.pointerId !== miniDrag.pointerId) return;
-    if (miniDrag.moved) api.dragMini('end');
+    if (miniDrag.moved) {
+      api.dragMini('end');
+      miniDragTiltTarget = 0;
+      triggerJelly();
+      spawnCanvasParticles('✦', '#FFC845', 2, 'up');
+    }
     miniDrag = null;
   }
   miniCanvasWrap.addEventListener('pointerup', finishMiniDrag);
   miniCanvasWrap.addEventListener('pointercancel', finishMiniDrag);
   miniCanvasWrap.addEventListener('lostpointercapture', finishMiniDrag);
-  miniCanvasWrap.addEventListener('click', () => { if (!suppressMiniClick) doPet(); });
-  miniCanvasWrap.addEventListener('dblclick', () => { if (!suppressMiniClick) toggleMini(false); });
+  miniCanvasWrap.addEventListener('click', (e) => { if (!suppressMiniClick) handleMiniClick(e); });
+  miniCanvasWrap.addEventListener('dblclick', () => { if (!suppressMiniClick && !fileFeedChoosing && !fileFeedActive) toggleMini(false); });
+  miniCanvasWrap.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  miniCanvasWrap.addEventListener('auxclick', (e) => {
+    if (e.button !== 1 || !miniMode || zeroGMode || fileFeedChoosing || fileFeedActive) return;
+    e.preventDefault();
+    if (e.shiftKey) toggleZeroG(false);
+    else triggerManualTransform();
+  });
+  miniView.addEventListener('contextmenu', (e) => {
+    if (!miniMode || zeroGMode || fileFeedChoosing || fileFeedActive) return;
+    e.preventDefault();
+    if (api.showMiniMenu) api.showMiniMenu();
+  });
+  miniView.addEventListener('wheel', async (e) => {
+    if (!miniMode || zeroGMode || miniDrag || fileFeedChoosing || fileFeedActive) return;
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    const target = Math.round(Math.max(0.75, Math.min(1.4, miniScale + step)) * 100) / 100;
+    if (target === miniScale) return;
+    applyMiniScale(target, { flash: true });
+    if (api.setMiniScale) {
+      const actual = await api.setMiniScale(target);
+      applyMiniScale(actual, { flash: true });
+    }
+  }, { passive: false });
+  miniView.addEventListener('mousemove', (e) => {
+    if (!miniMode || zeroGMode || miniDrag || fileFeedChoosing) return;
+    const r = miniCanvasWrap.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const gx = Math.max(-9, Math.min(9, dx * 0.06));
+    const gy = Math.max(-5, Math.min(4, dy * 0.035));
+    miniGazeTarget = { x: gx, y: gy, rot: gx * 0.008 };
+  });
+  miniCanvasWrap.addEventListener('mousemove', (e) => {
+    if (!miniMode || zeroGMode || miniDrag || fileFeedChoosing || fileFeedActive) return;
+    const now = performance.now();
+    if (now - miniRubLastMoveAt > 350) {
+      miniRubDist = 0;
+      miniRubFlips = 0;
+      miniRubLastDir = 0;
+    }
+    miniRubLastMoveAt = now;
+    if (miniRubLastX !== null) {
+      const dx = e.clientX - miniRubLastX;
+      if (Math.abs(dx) >= 2) {
+        const dir = dx > 0 ? 1 : -1;
+        if (miniRubLastDir !== 0 && dir !== miniRubLastDir) miniRubFlips++;
+        miniRubLastDir = dir;
+        miniRubDist += Math.abs(dx);
+        if (((miniRubFlips >= 1 && miniRubDist >= 88) || miniRubDist >= 165) && now - miniRubLastTriggerAt >= 480) {
+          miniRubLastTriggerAt = now;
+          miniRubDist = 0;
+          miniRubFlips = 0;
+          doPet({ zone: 'cheek' });
+        }
+      }
+    }
+    miniRubLastX = e.clientX;
+  });
+  miniCanvasWrap.addEventListener('mouseleave', resetMiniRub);
+  if (miniStage) {
+    miniStage.addEventListener('mouseenter', () => {
+      clearTimeout(miniHoverLeaveTimer);
+      if (!miniDrag && !fileFeedChoosing && !fileFeedActive && miniMode && !zeroGMode && !miniView.classList.contains('hover-active')) {
+        clearTimeout(miniHoverTimer);
+        miniHoverTimer = setTimeout(() => {
+          if (!miniDrag && !fileFeedChoosing && !fileFeedActive && miniMode && !zeroGMode) miniView.classList.add('hover-active');
+        }, 280);
+      }
+    });
+    miniStage.addEventListener('mouseleave', () => {
+      clearTimeout(miniHoverTimer);
+      miniHoverLeaveTimer = setTimeout(() => miniView.classList.remove('hover-active'), 140);
+    });
+  }
+  miniView.addEventListener('mouseleave', () => {
+    miniGazeTarget = { x: 0, y: 0, rot: 0 };
+    clearTimeout(miniHoverTimer);
+    miniHoverLeaveTimer = setTimeout(() => miniView.classList.remove('hover-active'), 140);
+  });
+  const miniOrbFish = $('mini-orb-fish');
+  const miniOrbCool = $('mini-orb-cool');
+  const miniOrbTransform = $('mini-orb-transform');
+  const miniOrbZeroG = $('mini-orb-zerog');
+  if (miniOrbFish) miniOrbFish.addEventListener('click', (e) => { e.stopPropagation(); launchProjectile(miniOrbFish, '🐟', () => applyToy('fish'), miniCanvasWrap); });
+  if (miniOrbCool) miniOrbCool.addEventListener('click', (e) => { e.stopPropagation(); launchProjectile(miniOrbCool, '❄️', () => applyToy('cool'), miniCanvasWrap); });
+  if (miniOrbTransform) miniOrbTransform.addEventListener('click', (e) => { e.stopPropagation(); triggerManualTransform(); });
+  if (miniOrbZeroG) miniOrbZeroG.addEventListener('click', (e) => { e.stopPropagation(); toggleZeroG(false); });
 
   let lastRubX = null, rubDist = 0;
   hajimiPerch.addEventListener('mousemove', (e) => {
-    if (wandMode) return;
+    if (wandMode || fileFeedChoosing || fileFeedActive) return;
     if (lastRubX !== null) {
       rubDist += Math.abs(e.clientX - lastRubX);
       if (rubDist > 48) { rubDist = 0; doPet(); }
@@ -1238,9 +1572,9 @@
   hajimiPerch.addEventListener('mouseleave', () => { lastRubX = null; rubDist = 0; });
   $('toy-pet').addEventListener('click', doPet);
 
-  function launchProjectile(fromEl, emoji, onHit) {
+  function launchProjectile(fromEl, emoji, onHit, targetEl = hajimiPerch) {
     const r1 = fromEl.getBoundingClientRect();
-    const r2 = hajimiPerch.getBoundingClientRect();
+    const r2 = targetEl.getBoundingClientRect();
     const sx = r1.left + r1.width / 2, sy = r1.top + r1.height / 2;
     const ex = r2.left + r2.width / 2, ey = r2.top + r2.height / 2;
     const proj = document.createElement('div');
@@ -1318,7 +1652,7 @@
     }
     if (zeroGMode) {
       const r = zerogPet.getBoundingClientRect();
-      const over = zg.drag || (e.clientX >= r.left - 14 && e.clientX <= r.right + 14 && e.clientY >= r.top - 14 && e.clientY <= r.bottom + 40);
+      const over = fileFeedChoosing || zg.drag || (e.clientX >= r.left - 14 && e.clientX <= r.right + 14 && e.clientY >= r.top - 14 && e.clientY <= r.bottom + 40);
       const nextIgnore = !over;
       if (nextIgnore !== lastClickThrough) {
         lastClickThrough = nextIgnore;
@@ -1421,7 +1755,7 @@
   window.addEventListener('mouseup', () => { zg.drag = false; });
 
   // =======================================================================
-  // Top Bar Buttons & 12-State Manual Pills
+  // Top Bar Buttons & Manual Pills
   // =======================================================================
   async function toggleMini(force) {
     touchActivity();
@@ -1581,14 +1915,14 @@
       else if (s === 'typing' || s === 'tool') SFX.key();
       else if (s === 'done') SFX.fanfare();
       else if (s === 'approval') SFX.chime();
-      else if (s === 'eating') SFX.fish();
+      else if (s === 'eating' || s === 'fileEating') SFX.fish();
       else SFX.pet(1);
       say(getStateSpeech(s), 3200);
     });
   });
 
   // =======================================================================
-  // 12-State Multi-Form Sprite Manager Modal
+  // Multi-Form Sprite Manager Modal
   // =======================================================================
   function renderFormTabs() {
     const bar = $('form-tabs-bar');
@@ -1792,25 +2126,27 @@
     });
   }
 
+  // Sprite-import drags are valid only in the opened sprite manager.
+  const spriteDropOverlay = $('drop-overlay');
+  function clearSpriteDropOverlay() { spriteDropOverlay.style.display = 'none'; }
   window.addEventListener('dragover', (e) => {
-    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+    if (spriteModal.classList.contains('hidden')) { clearSpriteDropOverlay(); return; }
+    if (Array.from(e.dataTransfer?.types || []).includes('Files')) {
       e.preventDefault();
-      $('drop-overlay').style.display = 'flex';
+      const images = Array.from(e.dataTransfer.items || []).some(item => item.kind === 'file' && item.type.startsWith('image/'));
+      spriteDropOverlay.style.display = images ? 'flex' : 'none';
+      e.dataTransfer.dropEffect = images ? 'copy' : 'none';
     }
   });
   window.addEventListener('dragleave', (e) => {
-    if (e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) {
-      $('drop-overlay').style.display = 'none';
-    }
+    if (!e.relatedTarget || e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight) clearSpriteDropOverlay();
   });
+  window.addEventListener('blur', clearSpriteDropOverlay);
   window.addEventListener('drop', (e) => {
-    if ($('drop-overlay').style.display === 'flex' || (e.dataTransfer && e.dataTransfer.files?.length)) {
-      e.preventDefault();
-      $('drop-overlay').style.display = 'none';
-      if (e.dataTransfer && e.dataTransfer.files?.length) {
-        handleBatchFiles(e.dataTransfer.files);
-      }
-    }
+    clearSpriteDropOverlay();
+    if (spriteModal.classList.contains('hidden') || !e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    handleBatchFiles(e.dataTransfer.files);
   });
 
   async function openModal() {
@@ -1823,6 +2159,7 @@
   }
 
   async function closeModal() {
+    clearSpriteDropOverlay();
     spriteModal.classList.add('hidden');
     await api.setModal(false);
   }
@@ -1907,7 +2244,7 @@
     isConflictActive = Boolean(decision.conflict);
     if (prevConflict !== isConflictActive) updateFormChrome();
 
-    if (!decision.winner || now < manualLockUntil || transformState.active) return false;
+    if (fileFeedActive || !decision.winner || now < manualLockUntil || transformState.active) return false;
 
     let winState = sourceStates[decision.winner];
     if (!winState) {
@@ -1956,7 +2293,7 @@
 
   function handleLiveState(data, { allowMorph = true } = {}) {
     const meta = syncSourceSnapshot(data);
-    if (!meta || meta.stale) return;
+    if (!meta || meta.stale || fileFeedActive) return;
     const { src, ts } = meta;
 
     const now = Date.now();
@@ -2041,6 +2378,10 @@
     if (!cmd) return;
     if (cmd.type === 'topmost') { alwaysOnTop = Boolean(cmd.value); applyThemeAndChrome(); }
     if (cmd.type === 'mini') { miniMode = Boolean(cmd.value); applyThemeAndChrome(); }
+    if (cmd.type === 'toy') { applyToy(cmd.value); }
+    if (cmd.type === 'zerog') { toggleZeroG(!cmd.value); }
+    if (cmd.type === 'toggle-sfx') { SFX.toggle(); applyThemeAndChrome(); scheduleSave(true); }
+    if (cmd.type === 'mini-scale') { applyMiniScale(cmd.value, { flash: true }); }
     if (cmd.type === 'source-mode') {
       applySourceModeImmediate(cmd.value);
     }
@@ -2110,6 +2451,8 @@
     sourceMode = (ps.sourceMode === 'codex' || ps.sourceMode === 'antigravity' || ps.sourceMode === 'auto') ? ps.sourceMode : 'auto';
     alwaysOnTop = bootData.alwaysOnTop !== false;
     miniMode = Boolean(bootData.miniMode);
+    applyMiniScale(bootData.miniScale ?? ps.miniScale ?? 1.0);
+    if (bootData.verifyHover) miniView.classList.add('hover-active');
     if (bootData.liveSources && typeof bootData.liveSources === 'object') {
       sourceStates.antigravity = bootData.liveSources.antigravity || null;
       sourceStates.codex = bootData.liveSources.codex || null;
@@ -2151,7 +2494,7 @@
           : (bootData.verifyForm === 'codex' ? 'thinking' : 'idle'), { persist: false });
         say(bootData.verifyForm === 'codex'
           ? 'Codex 形态就绪！4 种工作状态已导入 ⚡'
-          : '13 态满血哈基米上线啦！✦', 5000);
+          : `${STATE_KEYS.length} 态满血哈基米上线啦！✦`, 5000);
       }
     } else {
       if (sourceMode === 'codex' || sourceMode === 'antigravity') {
@@ -2160,7 +2503,7 @@
       if (bootData.liveState) handleLiveState(bootData.liveState, { allowMorph: false });
       say(activeForm === 'codex'
         ? 'Codex 形态已接入！随时联动状态 ⚡'
-        : '13 态满血哈基米上线啦！快点新动作按钮试试喵~ ✦', 3600);
+        : `${STATE_KEYS.length} 态满血哈基米上线啦！快点新动作按钮试试喵~ ✦`, 3600);
     }
     requestAnimationFrame(mainAnimLoop);
   }
