@@ -178,6 +178,9 @@
   const miniCtx = miniCanvas.getContext('2d');
   const miniCanvasWrap = $('mini-canvas-wrap');
   const miniStage = $('mini-stage');
+  const miniOrbLeft = document.querySelector('.mini-orb-left');
+  const miniOrbRight = document.querySelector('.mini-orb-right');
+  let miniScaleReqSeq = 0;
   const zerogPet = $('zerog-pet');
   const zerogCanvas = $('zerog-canvas');
   const zerogCtx = zerogCanvas.getContext('2d');
@@ -841,11 +844,72 @@
     miniView.classList.toggle('hidden', !miniMode || zeroGMode);
   }
 
+  function isPointInRect(x, y, r) {
+    return Boolean(r) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+
+  function getMiniPetHitRect() {
+    if (!miniCanvasWrap || !miniMode || zeroGMode) return null;
+    const r = miniCanvasWrap.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const padX = Math.round(r.width * 0.08);
+    const padTop = Math.round(r.height * 0.07);
+    const padBottom = Math.round(r.height * 0.05);
+    return {
+      left: Math.round(r.left + padX),
+      top: Math.round(r.top + padTop),
+      right: Math.round(r.right - padX),
+      bottom: Math.round(r.bottom - padBottom),
+    };
+  }
+
+  function getMiniOrbsHitRect() {
+    if (!miniMode || zeroGMode || !miniView.classList.contains('hover-active') || !miniOrbLeft || !miniOrbRight) return null;
+    const rL = miniOrbLeft.getBoundingClientRect();
+    const rR = miniOrbRight.getBoundingClientRect();
+    if (!rL.width || !rR.width) return null;
+    return {
+      left: Math.round(rL.left - 4),
+      top: Math.round(Math.min(rL.top, rR.top) - 4),
+      right: Math.round(rR.right + 4),
+      bottom: Math.round(Math.max(rL.bottom, rR.bottom) + 4),
+    };
+  }
+
+  function getMiniInteractiveRects() {
+    const rects = [];
+    const petRect = getMiniPetHitRect();
+    if (petRect) rects.push(petRect);
+    const orbsRect = getMiniOrbsHitRect();
+    if (orbsRect) rects.push(orbsRect);
+    return rects;
+  }
+
+  function isPointInMiniPet(x, y) {
+    return isPointInRect(x, y, getMiniPetHitRect());
+  }
+
+  function syncMiniHitRegion() {
+    if (!api.setMiniHitRegion || !miniMode || zeroGMode) return;
+    const rects = getMiniInteractiveRects();
+    const forceInteractive = Boolean(fileFeedChoosing || miniDrag);
+    api.setMiniHitRegion({ rects, forceInteractive });
+  }
+
+  function setMiniHoverActive(active) {
+    const next = Boolean(active);
+    if (miniView.classList.contains('hover-active') === next) return;
+    miniView.classList.toggle('hover-active', next);
+    syncMiniHitRegion();
+  }
+
   function applyMiniScale(scale, { flash = false } = {}) {
     const n = Number(scale);
     miniScale = Number.isFinite(n) ? Math.round(Math.max(0.75, Math.min(1.4, n)) * 100) / 100 : 1.0;
     document.documentElement.style.setProperty('--mini-wrap-size', `${Math.round(200 * miniScale)}px`);
     document.documentElement.style.setProperty('--mini-canvas-size', `${Math.round(194 * miniScale)}px`);
+    syncMiniHitRegion();
+    requestAnimationFrame(syncMiniHitRegion);
     if (flash) {
       const scaleEl = $('mini-stat-scale');
       const pillEl = $('mini-status-pill');
@@ -999,12 +1063,15 @@
 
   function drawSpriteOnCanvas(ctx, w, h, frameCanvas, extraRot = 0, filter = '', renderOpts = null) {
     ctx.clearRect(0, 0, w, h);
-    ctx.save();
-    ctx.fillStyle = 'rgba(45, 27, 84, 0.16)';
-    ctx.beginPath();
-    ctx.ellipse(w / 2, h - 18, w * 0.28, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    const rotateAroundCenter = Boolean(renderOpts && renderOpts.rotateAroundCenter);
+    if (!rotateAroundCenter) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(45, 27, 84, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(w / 2, h - 18, w * 0.28, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     const useProc = Boolean(renderOpts && renderOpts.useProceduralTransform);
     const isTrSprite = Boolean(renderOpts && renderOpts.isTransformSprite);
@@ -1047,16 +1114,26 @@
     const jy = currentState === 'overload' ? (Math.random() - 0.5) * 4 : 0;
 
     ctx.save();
-    ctx.translate(w / 2 + wandOffset.x + jx, h - 14 + dy + wandOffset.y + jy);
-    ctx.rotate(wandOffset.rot + extraRot);
-    ctx.scale(sx, sy);
+    if (rotateAroundCenter) {
+      ctx.translate(w / 2 + jx, h / 2 + dy + jy);
+      ctx.rotate(extraRot);
+      ctx.scale(sx, sy);
+    } else {
+      ctx.translate(w / 2 + wandOffset.x + jx, h - 14 + dy + wandOffset.y + jy);
+      ctx.rotate(wandOffset.rot + extraRot);
+      ctx.scale(sx, sy);
+    }
     ctx.shadowColor = 'rgba(45, 27, 84, 0.28)';
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 4;
     if (frameCanvas) {
-      const drawSize = w * 0.92;
+      const drawSize = rotateAroundCenter ? w * 0.65 : w * 0.92;
       if (filter) ctx.filter = filter;
-      ctx.drawImage(frameCanvas, -drawSize / 2, -drawSize, drawSize, drawSize);
+      if (rotateAroundCenter) {
+        ctx.drawImage(frameCanvas, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+      } else {
+        ctx.drawImage(frameCanvas, -drawSize / 2, -drawSize, drawSize, drawSize);
+      }
       if (filter) ctx.filter = 'none';
     }
     ctx.restore();
@@ -1193,7 +1270,7 @@
 
     if (zeroGMode) {
       updateZeroGPhysics();
-      drawSpriteOnCanvas(zerogCtx, zerogCanvas.width, zerogCanvas.height, resolved.frame, (zg.rot * Math.PI) / 180, resolved.filter, renderOpts);
+      drawSpriteOnCanvas(zerogCtx, zerogCanvas.width, zerogCanvas.height, resolved.frame, (zg.rot * Math.PI) / 180, resolved.filter, { ...renderOpts, rotateAroundCenter: true });
     } else if (miniMode) {
       drawSpriteOnCanvas(miniCtx, miniCanvas.width, miniCanvas.height, resolved.frame, miniDragTilt, resolved.filter, renderOpts);
     } else {
@@ -1331,8 +1408,8 @@
   window.HajimiFileFeed.bind({
     getDropTarget(event) {
       if (zeroGMode) return zerogPet.contains(event.target) ? zerogPet : null;
-      if (miniMode) return miniView.contains(event.target) ? miniCanvasWrap : null;
-      return hajimiPerch.contains(event.target) ? hajimiPerch : null;
+      if (miniMode) return (miniCanvasWrap.contains(event.target) || isPointInMiniPet(event.clientX, event.clientY)) ? miniCanvasWrap : null;
+      return (hajimiPerch.contains(event.target) || appFrame.contains(event.target)) ? hajimiPerch : null;
     },
     isSpriteImportOpen: () => !spriteModal.classList.contains('hidden'),
     onPickerChange(open) {
@@ -1340,13 +1417,15 @@
       if (open) {
         clearTimeout(miniHoverTimer);
         clearTimeout(miniHoverLeaveTimer);
-        miniView.classList.remove('hover-active');
+        setMiniHoverActive(false);
         miniGazeTarget = { x: 0, y: 0, rot: 0 };
         resetMiniRub();
       }
       if (zeroGMode) {
         lastClickThrough = !open;
         api.setClickThrough(!open);
+      } else if (miniMode) {
+        syncMiniHitRegion();
       }
     },
     say,
@@ -1357,7 +1436,7 @@
       fileFeedActive = true;
       clearTimeout(miniHoverTimer);
       clearTimeout(miniHoverLeaveTimer);
-      miniView.classList.remove('hover-active');
+      setMiniHoverActive(false);
       cancelTransform();
       touchActivity();
       setForm('antigravity', { triggerMorph: false });
@@ -1370,7 +1449,7 @@
         const [result] = await Promise.all([api.feedFiles(files, source), new Promise(r => setTimeout(r, 1900))]);
         if (result.preview) say(`嚼嚼~ 已叼给 ${destinationName} 的预览聊天喵 ✨`, 4200);
         else if (result.ok) say(result.attached === result.count ? `嗝~ 已叼给 ${destinationName}，等你发话喵！` : `文件路径叼给 ${destinationName} 啦，等你发话喵！`, 4200);
-        else say('呜… 找不到新聊天的碗，文件还在原处喵！', 4200);
+        else say(result.error ? `呜… ${result.error}，文件还在原处喵！` : '呜… 找不到新聊天的碗，文件还在原处喵！', 4200);
       } catch {
         say('咳咳… 这口没送进去，再试一次喵！', 4200);
       } finally {
@@ -1400,6 +1479,7 @@
   }
   miniCanvasWrap.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !e.isPrimary || fileFeedChoosing) return;
+    if (!isPointInMiniPet(e.clientX, e.clientY)) return;
     suppressMiniClick = false;
     const now = performance.now();
     miniDrag = {
@@ -1414,6 +1494,7 @@
       offset: { x: e.clientX, y: e.clientY },
       moved: false,
     };
+    syncMiniHitRegion();
     miniCanvasWrap.setPointerCapture(e.pointerId);
   });
   miniCanvasWrap.addEventListener('pointermove', (e) => {
@@ -1424,7 +1505,7 @@
       suppressMiniClick = true;
       clearTimeout(miniHoverTimer);
       clearTimeout(miniHoverLeaveTimer);
-      miniView.classList.remove('hover-active');
+      setMiniHoverActive(false);
       miniGazeTarget = { x: 0, y: 0, rot: 0 };
       resetMiniRub();
       api.dragMini('start', miniDrag.offset);
@@ -1465,34 +1546,45 @@
       spawnCanvasParticles('✦', '#FFC845', 2, 'up');
     }
     miniDrag = null;
+    syncMiniHitRegion();
   }
   miniCanvasWrap.addEventListener('pointerup', finishMiniDrag);
   miniCanvasWrap.addEventListener('pointercancel', finishMiniDrag);
   miniCanvasWrap.addEventListener('lostpointercapture', finishMiniDrag);
-  miniCanvasWrap.addEventListener('click', (e) => { if (!suppressMiniClick) handleMiniClick(e); });
-  miniCanvasWrap.addEventListener('dblclick', () => { if (!suppressMiniClick && !fileFeedChoosing && !fileFeedActive) toggleMini(false); });
+  miniCanvasWrap.addEventListener('click', (e) => {
+    if (!suppressMiniClick && isPointInMiniPet(e.clientX, e.clientY)) handleMiniClick(e);
+  });
+  miniCanvasWrap.addEventListener('dblclick', (e) => {
+    if (!suppressMiniClick && !fileFeedChoosing && !fileFeedActive && isPointInMiniPet(e.clientX, e.clientY)) toggleMini(false);
+  });
   miniCanvasWrap.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
   miniCanvasWrap.addEventListener('auxclick', (e) => {
     if (e.button !== 1 || !miniMode || zeroGMode || fileFeedChoosing || fileFeedActive) return;
+    if (!isPointInMiniPet(e.clientX, e.clientY)) return;
     e.preventDefault();
     if (e.shiftKey) toggleZeroG(false);
     else triggerManualTransform();
   });
-  miniView.addEventListener('contextmenu', (e) => {
+  miniCanvasWrap.addEventListener('contextmenu', (e) => {
     if (!miniMode || zeroGMode || fileFeedChoosing || fileFeedActive) return;
+    if (!isPointInMiniPet(e.clientX, e.clientY)) return;
     e.preventDefault();
     if (api.showMiniMenu) api.showMiniMenu();
   });
-  miniView.addEventListener('wheel', async (e) => {
+  miniCanvasWrap.addEventListener('wheel', async (e) => {
     if (!miniMode || zeroGMode || miniDrag || fileFeedChoosing || fileFeedActive) return;
+    if (!isPointInMiniPet(e.clientX, e.clientY)) return;
     e.preventDefault();
     const step = e.deltaY < 0 ? 0.05 : -0.05;
     const target = Math.round(Math.max(0.75, Math.min(1.4, miniScale + step)) * 100) / 100;
     if (target === miniScale) return;
+    const reqSeq = ++miniScaleReqSeq;
     applyMiniScale(target, { flash: true });
     if (api.setMiniScale) {
       const actual = await api.setMiniScale(target);
-      applyMiniScale(actual, { flash: true });
+      if (reqSeq === miniScaleReqSeq) {
+        applyMiniScale(actual, { flash: true });
+      }
     }
   }, { passive: false });
   miniView.addEventListener('mousemove', (e) => {
@@ -1503,9 +1595,46 @@
     const gx = Math.max(-9, Math.min(9, dx * 0.06));
     const gy = Math.max(-5, Math.min(4, dy * 0.035));
     miniGazeTarget = { x: gx, y: gy, rot: gx * 0.008 };
+
+    const petRect = getMiniPetHitRect();
+    const orbsRect = getMiniOrbsHitRect();
+    const inPet = isPointInRect(e.clientX, e.clientY, petRect);
+    const inOrbs = isPointInRect(e.clientX, e.clientY, orbsRect);
+    const nextIgnore = !(inPet || inOrbs);
+    if (nextIgnore !== lastClickThrough) {
+      lastClickThrough = nextIgnore;
+      api.setClickThrough(nextIgnore);
+    }
+
+    if (inPet) {
+      clearTimeout(miniHoverLeaveTimer);
+      if (!fileFeedActive && !miniView.classList.contains('hover-active') && !miniHoverTimer) {
+        miniHoverTimer = setTimeout(() => {
+          miniHoverTimer = null;
+          if (!miniDrag && !fileFeedChoosing && !fileFeedActive && miniMode && !zeroGMode) {
+            setMiniHoverActive(true);
+          }
+        }, 280);
+      }
+    } else if (inOrbs) {
+      clearTimeout(miniHoverLeaveTimer);
+    } else {
+      clearTimeout(miniHoverTimer);
+      miniHoverTimer = null;
+      if (miniView.classList.contains('hover-active') && !miniHoverLeaveTimer) {
+        miniHoverLeaveTimer = setTimeout(() => {
+          miniHoverLeaveTimer = null;
+          setMiniHoverActive(false);
+        }, 140);
+      }
+    }
   });
   miniCanvasWrap.addEventListener('mousemove', (e) => {
     if (!miniMode || zeroGMode || miniDrag || fileFeedChoosing || fileFeedActive) return;
+    if (!isPointInMiniPet(e.clientX, e.clientY)) {
+      resetMiniRub();
+      return;
+    }
     const now = performance.now();
     if (now - miniRubLastMoveAt > 350) {
       miniRubDist = 0;
@@ -1531,25 +1660,20 @@
     miniRubLastX = e.clientX;
   });
   miniCanvasWrap.addEventListener('mouseleave', resetMiniRub);
-  if (miniStage) {
-    miniStage.addEventListener('mouseenter', () => {
-      clearTimeout(miniHoverLeaveTimer);
-      if (!miniDrag && !fileFeedChoosing && !fileFeedActive && miniMode && !zeroGMode && !miniView.classList.contains('hover-active')) {
-        clearTimeout(miniHoverTimer);
-        miniHoverTimer = setTimeout(() => {
-          if (!miniDrag && !fileFeedChoosing && !fileFeedActive && miniMode && !zeroGMode) miniView.classList.add('hover-active');
-        }, 280);
-      }
-    });
-    miniStage.addEventListener('mouseleave', () => {
-      clearTimeout(miniHoverTimer);
-      miniHoverLeaveTimer = setTimeout(() => miniView.classList.remove('hover-active'), 140);
-    });
-  }
   miniView.addEventListener('mouseleave', () => {
     miniGazeTarget = { x: 0, y: 0, rot: 0 };
     clearTimeout(miniHoverTimer);
-    miniHoverLeaveTimer = setTimeout(() => miniView.classList.remove('hover-active'), 140);
+    miniHoverTimer = null;
+    if (miniView.classList.contains('hover-active')) {
+      clearTimeout(miniHoverLeaveTimer);
+      miniHoverLeaveTimer = setTimeout(() => {
+        miniHoverLeaveTimer = null;
+        setMiniHoverActive(false);
+      }, 140);
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (miniMode && !zeroGMode) syncMiniHitRegion();
   });
   const miniOrbFish = $('mini-orb-fish');
   const miniOrbCool = $('mini-orb-cool');
@@ -1652,7 +1776,7 @@
     }
     if (zeroGMode) {
       const r = zerogPet.getBoundingClientRect();
-      const over = fileFeedChoosing || zg.drag || (e.clientX >= r.left - 14 && e.clientX <= r.right + 14 && e.clientY >= r.top - 14 && e.clientY <= r.bottom + 40);
+      const over = fileFeedChoosing || zg.drag || (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom + 14);
       const nextIgnore = !over;
       if (nextIgnore !== lastClickThrough) {
         lastClickThrough = nextIgnore;
@@ -1686,19 +1810,25 @@
   const zg = { x: 100, y: 180, vx: 2.5, vy: -2.1, rot: 0, vrot: 0.4, drag: false, lx: 0, ly: 0 };
 
   function updateZeroGPhysics() {
+    if (window.innerWidth < 120 || window.innerHeight < 120) return;
+    const petW = zerogPet.offsetWidth || 204;
+    const petH = zerogPet.offsetHeight || 204;
+    const minX = -24;
+    const maxX = Math.max(minX, window.innerWidth - petW + 24);
+    const minY = -24;
+    const maxY = Math.max(minY, window.innerHeight - petH - 6);
     if (!zg.drag) {
-      zg.x += zg.vx; zg.y += zg.vy; zg.rot += zg.vrot;
+      zg.x += zg.vx; zg.y += zg.vy;
+      zg.rot = ((zg.rot + zg.vrot) % 360 + 360) % 360;
       zg.vx *= 0.996; zg.vy *= 0.996; zg.vrot *= 0.985;
       if (Math.hypot(zg.vx, zg.vy) < 0.85) {
         zg.vx += (Math.random() - 0.5) * 0.18;
         zg.vy += (Math.random() - 0.5) * 0.18;
       }
-      const maxX = Math.max(12, window.innerWidth - 150);
-      const maxY = Math.max(12, window.innerHeight - 176);
       let hit = false;
-      if (zg.x <= 6) { zg.x = 6; zg.vx = Math.abs(zg.vx) * 0.88 + 0.9; hit = true; }
+      if (zg.x <= minX) { zg.x = minX; zg.vx = Math.abs(zg.vx) * 0.88 + 0.9; hit = true; }
       if (zg.x >= maxX) { zg.x = maxX; zg.vx = -Math.abs(zg.vx) * 0.88 - 0.9; hit = true; }
-      if (zg.y <= 6) { zg.y = 6; zg.vy = Math.abs(zg.vy) * 0.88 + 0.9; hit = true; }
+      if (zg.y <= minY) { zg.y = minY; zg.vy = Math.abs(zg.vy) * 0.88 + 0.9; hit = true; }
       if (zg.y >= maxY) { zg.y = maxY; zg.vy = -Math.abs(zg.vy) * 0.88 - 0.9; hit = true; }
       if (hit) { SFX.pet(2); triggerJelly(); zg.vrot = (Math.random() - 0.5) * 2.4; spawnCanvasParticles('✦', '#67E8F9', 3, 'up'); }
     }
@@ -1719,10 +1849,14 @@
       zeroGMode = true;
       lastClickThrough = true;
       if (res && res.dockOriginRelative) {
-        zg.x = Math.max(16, res.dockOriginRelative.x + 24);
-        zg.y = Math.max(16, res.dockOriginRelative.y + 40);
+        const waW = res.workArea?.width || window.innerWidth || 1280;
+        const waH = res.workArea?.height || window.innerHeight || 720;
+        const startX = res.dockOriginRelative.x + Math.round((res.dockOriginRelative.width - 204) / 2);
+        const startY = res.dockOriginRelative.y + Math.round((res.dockOriginRelative.height - 204) / 2);
+        zg.x = Math.max(-24, Math.min(waW - 180, startX));
+        zg.y = Math.max(-24, Math.min(waH - 210, startY));
       }
-      zg.vx = 2.8; zg.vy = -2.4; zg.rot = 0;
+      zg.vx = 2.8; zg.vy = -2.4; zg.rot = 0; zg.vrot = 0.4;
       applyThemeAndChrome();
       zerogPet.style.display = 'block';
       SFX.zerog();
@@ -1732,6 +1866,7 @@
       zerogPet.style.display = 'none';
       await api.setZeroG(false);
       applyThemeAndChrome();
+      if (miniMode) requestAnimationFrame(syncMiniHitRegion);
       triggerJelly();
       say('安全降落回工位啦！✦');
     }
@@ -1762,6 +1897,7 @@
     const next = typeof force === 'boolean' ? force : !miniMode;
     miniMode = await api.setMini(next);
     applyThemeAndChrome();
+    if (miniMode && !zeroGMode) requestAnimationFrame(syncMiniHitRegion);
   }
 
   $('btn-mini').addEventListener('click', () => toggleMini(true));
@@ -2162,6 +2298,7 @@
     clearSpriteDropOverlay();
     spriteModal.classList.add('hidden');
     await api.setModal(false);
+    if (miniMode && !zeroGMode) requestAnimationFrame(syncMiniHitRegion);
   }
 
   $('btn-open-manager').addEventListener('click', openModal);
@@ -2377,7 +2514,24 @@
   api.onCommand((cmd) => {
     if (!cmd) return;
     if (cmd.type === 'topmost') { alwaysOnTop = Boolean(cmd.value); applyThemeAndChrome(); }
-    if (cmd.type === 'mini') { miniMode = Boolean(cmd.value); applyThemeAndChrome(); }
+    if (cmd.type === 'mini') {
+      miniMode = Boolean(cmd.value);
+      applyThemeAndChrome();
+      if (miniMode && !zeroGMode) requestAnimationFrame(syncMiniHitRegion);
+    }
+    if (cmd.type === 'mini-hit-leave') {
+      lastClickThrough = true;
+      miniGazeTarget = { x: 0, y: 0, rot: 0 };
+      resetMiniRub();
+      clearTimeout(miniHoverTimer);
+      miniHoverTimer = null;
+      if (miniView.classList.contains('hover-active') && !miniHoverLeaveTimer) {
+        miniHoverLeaveTimer = setTimeout(() => {
+          miniHoverLeaveTimer = null;
+          setMiniHoverActive(false);
+        }, 140);
+      }
+    }
     if (cmd.type === 'toy') { applyToy(cmd.value); }
     if (cmd.type === 'zerog') { toggleZeroG(!cmd.value); }
     if (cmd.type === 'toggle-sfx') { SFX.toggle(); applyThemeAndChrome(); scheduleSave(true); }
@@ -2461,6 +2615,7 @@
     $('speed-readout').textContent = `${speedMultiplier.toFixed(1)}x`;
 
     applyThemeAndChrome();
+    if (miniMode && !zeroGMode) requestAnimationFrame(syncMiniHitRegion);
     renderBars();
     if (bootData.forms) {
       await loadFormSprites(bootData.forms, { preserveCustom: false });

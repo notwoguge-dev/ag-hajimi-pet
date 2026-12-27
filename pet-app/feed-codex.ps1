@@ -44,27 +44,47 @@ if ([FeedWindow]::GetForegroundWindow() -ne $handle) {
   Start-Sleep -Milliseconds 180
 }
 $elements = Get-Elements
-$codexMode = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -match '(当前模式|current mode).*Codex' })
-if ($codexMode.Count -ne 1) { throw 'Codex mode could not be confirmed' }
-$buttons = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -match '^(New (chat|thread|conversation)|新建(聊天|对话|会话)|新聊天|新对话)$' -and $_.Current.IsEnabled })
-if ($buttons.Count -ne 1) { throw 'New chat control unavailable' }
+if ($app.ProcessName -ne 'Codex') {
+  $codexMode = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -match '(当前模式|current mode).*Codex' })
+  if ($codexMode.Count -lt 1) { throw 'Codex mode could not be confirmed' }
+}
+$buttons = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -match '^(New (chat|thread|conversation)|新建(聊天|对话|会话|线程)|新聊天|新对话|新线程)$' -and $_.Current.IsEnabled })
+if ($buttons.Count -eq 0) {
+  $buttons = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -match '^(在项目外开启新聊天|开始新聊天|开启新聊天|Start new chat)$' -and $_.Current.IsEnabled })
+}
 $oldDocument = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document } | Select-Object -First 1)
 $oldName = if ($oldDocument.Count) { $oldDocument[0].Current.Name } else { '' }
 $oldComposer = @(Get-Composer $elements)
 $oldId = if ($oldComposer.Count -eq 1) { $oldComposer[0].GetRuntimeId() -join ',' } else { '' }
-$buttons[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 $composer = $null
-for ($attempt=0; $attempt -lt 15; $attempt++) {
-  Start-Sleep -Milliseconds 200
-  $elements = Get-Elements
-  $candidates = @(Get-Composer $elements)
-  $doc = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document } | Select-Object -First 1)
-  if ($candidates.Count -eq 1 -and (($candidates[0].GetRuntimeId() -join ',') -ne $oldId -or ($doc.Count -and $doc[0].Current.Name -ne $oldName) -or ($candidates[0].Current.Name -match '^(随心输入|Ask anything)$' -and $doc.Count -and $doc[0].Current.Name -eq 'ChatGPT'))) {
-    $value = $null
-    if ($candidates[0].TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and !$value.Current.IsReadOnly -and !$value.Current.Value.Trim()) {
-      $composer = $candidates[0]; break
+if ($buttons.Count -ge 1) {
+  $buttons[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  for ($attempt=0; $attempt -lt 15; $attempt++) {
+    Start-Sleep -Milliseconds 200
+    $elements = Get-Elements
+    $candidates = @(Get-Composer $elements)
+    $doc = @($elements | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Document } | Select-Object -First 1)
+    $isNewOrFresh = ($candidates.Count -eq 1) -and (
+      (($candidates[0].GetRuntimeId() -join ',') -ne $oldId) -or
+      ($doc.Count -and $doc[0].Current.Name -ne $oldName) -or
+      ($candidates[0].Current.Name -match '^(随心输入|Ask anything|和 Codex 一起工作|Work with Codex|Ask Codex)' -and ($doc.Count -eq 0 -or $doc[0].Current.Name -match '^(ChatGPT|Codex|新聊天|新线程|New chat)$'))
+    )
+    if ($isNewOrFresh) {
+      $value = $null
+      if ($candidates[0].TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and !$value.Current.IsReadOnly -and !$value.Current.Value.Trim()) {
+        $composer = $candidates[0]; break
+      }
     }
   }
+} elseif ($oldComposer.Count -eq 1) {
+  $value = $null
+  if ($oldComposer[0].TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value) -and !$value.Current.IsReadOnly -and !$value.Current.Value.Trim() -and $oldName -match '^(ChatGPT|Codex|新聊天|新线程|New chat|)$') {
+    $composer = $oldComposer[0]
+  } else {
+    throw 'New chat control unavailable'
+  }
+} else {
+  throw 'New chat control unavailable'
 }
 if (!$composer) { throw 'A fresh Codex composer could not be verified' }
 $composer.SetFocus()

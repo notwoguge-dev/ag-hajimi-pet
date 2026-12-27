@@ -129,6 +129,83 @@ let miniScale = 1.0;
 let isTopmost = true;
 let miniDragOffset = null;
 let dockedBounds = null;
+let miniHitRects = [];
+let miniForceInteractive = false;
+let currentIgnoreMouse = false;
+let miniHitPollTimer = null;
+
+function setWindowIgnoreMouse(ignore) {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  const next = Boolean(ignore);
+  if (next === currentIgnoreMouse) return;
+  const wasInteractive = !currentIgnoreMouse;
+  currentIgnoreMouse = next;
+  if (next) {
+    mainWin.setIgnoreMouseEvents(true, { forward: true });
+    if (wasInteractive && isMini && !isZeroG && !isModalOpen) {
+      mainWin.webContents.send('hajimi:command', { type: 'mini-hit-leave' });
+    }
+  } else {
+    mainWin.setIgnoreMouseEvents(false);
+  }
+}
+
+function getFallbackMiniHitRects(winW, winH, scale = miniScale) {
+  const wrap = Math.round(200 * normalizeMiniScale(scale));
+  const left = (winW - wrap) / 2;
+  const top = winH - 24 - wrap;
+  const padX = Math.round(wrap * 0.08);
+  const padTop = Math.round(wrap * 0.07);
+  const padBottom = Math.round(wrap * 0.05);
+  return [{
+    left: Math.round(left + padX),
+    top: Math.round(top + padTop),
+    right: Math.round(left + wrap - padX),
+    bottom: Math.round(top + wrap - padBottom),
+  }];
+}
+
+function evaluateMiniClickThrough() {
+  if (!mainWin || mainWin.isDestroyed() || VERIFY_CAPTURE_PATH) return;
+  if (isZeroG) return;
+  if (!isMini || isModalOpen) {
+    setWindowIgnoreMouse(false);
+    return;
+  }
+  if (!mainWin.isVisible()) return;
+  if (miniDragOffset || miniForceInteractive) {
+    setWindowIgnoreMouse(false);
+    return;
+  }
+  const cb = mainWin.getContentBounds();
+  const cursor = screen.getCursorScreenPoint();
+  const lx = cursor.x - cb.x;
+  const ly = cursor.y - cb.y;
+  const rects = (Array.isArray(miniHitRects) && miniHitRects.length > 0)
+    ? miniHitRects
+    : getFallbackMiniHitRects(cb.width, cb.height, miniScale);
+  const hit = rects.some((r) => lx >= r.left && lx <= r.right && ly >= r.top && ly <= r.bottom);
+  setWindowIgnoreMouse(!hit);
+}
+
+function syncMiniHitPolling() {
+  const shouldPoll = Boolean(
+    isMini && !isZeroG && !isModalOpen && !VERIFY_CAPTURE_PATH
+    && mainWin && !mainWin.isDestroyed() && mainWin.isVisible()
+  );
+  if (shouldPoll) {
+    if (!miniHitPollTimer) {
+      miniHitPollTimer = setInterval(evaluateMiniClickThrough, 32);
+    }
+    evaluateMiniClickThrough();
+  } else {
+    if (miniHitPollTimer) {
+      clearInterval(miniHitPollTimer);
+      miniHitPollTimer = null;
+    }
+    if (!isZeroG) setWindowIgnoreMouse(false);
+  }
+}
 
 function normalizeMiniScale(val) {
   const n = Number(val);
@@ -614,6 +691,8 @@ function quitGracefully(reason) {
   appendLog(`graceful quit requested (${reason || 'manual'})`);
   isQuitting = true;
   clearInterval(liveWatchTimer);
+  clearInterval(miniHitPollTimer);
+  miniHitPollTimer = null;
   try {
     if (tray && !tray.isDestroyed()) tray.destroy();
   } catch {}
@@ -657,8 +736,11 @@ function setMiniMode(flag) {
   const targetH = nextMini ? miniSize.height : FULL_H;
   const clamped = clampToWorkArea(b.x, anchorBottom - targetH, targetW, targetH);
   isMini = nextMini;
-  mainWin.setBounds({ x: clamped.x, y: clamped.y, width: targetW, height: targetH }, false);
+  miniHitRects = [];
+  miniForceInteractive = false;
+  setBoundsSafe(mainWin, { x: clamped.x, y: clamped.y, width: targetW, height: targetH });
   if (isTopmost) applyTopmost(mainWin, true);
+  syncMiniHitPolling();
   savePetPatch({ miniMode: isMini, x: clamped.x, y: clamped.y });
   buildTrayMenu();
   return isMini;
@@ -674,10 +756,12 @@ function setMiniScale(scale) {
   const centerX = b.x + b.width / 2;
   const anchorBottom = b.y + b.height;
   miniScale = next;
+  miniHitRects = [];
   const size = getMiniWindowSize(miniScale);
   const clamped = clampToWorkArea(centerX - size.width / 2, anchorBottom - size.height, size.width, size.height);
-  mainWin.setBounds({ x: clamped.x, y: clamped.y, width: size.width, height: size.height }, false);
+  setBoundsSafe(mainWin, { x: clamped.x, y: clamped.y, width: size.width, height: size.height });
   if (isTopmost) applyTopmost(mainWin, true);
+  evaluateMiniClickThrough();
   savePetPatch({ miniScale, x: clamped.x, y: clamped.y });
   return miniScale;
 }
@@ -784,9 +868,10 @@ function setModalExpanded(open) {
     isModalOpen = true;
     const targetY = b.y + b.height - MODAL_H;
     const clamped = clampToWorkArea(b.x, targetY, MODAL_W, MODAL_H);
-    mainWin.setBounds({ x: clamped.x, y: clamped.y, width: MODAL_W, height: MODAL_H }, false);
+    setBoundsSafe(mainWin, { x: clamped.x, y: clamped.y, width: MODAL_W, height: MODAL_H });
   } else {
     isModalOpen = false;
+    miniHitRects = [];
     const miniSize = getMiniWindowSize(miniScale);
     const restore = dockedBounds || {
       x: b.x,
@@ -795,9 +880,18 @@ function setModalExpanded(open) {
       height: isMini ? miniSize.height : FULL_H,
     };
     const clamped = clampToWorkArea(restore.x, restore.y, restore.width, restore.height);
-    mainWin.setBounds({ x: clamped.x, y: clamped.y, width: restore.width, height: restore.height }, false);
+    setBoundsSafe(mainWin, { x: clamped.x, y: clamped.y, width: restore.width, height: restore.height });
   }
   if (isTopmost) applyTopmost(mainWin, true);
+  syncMiniHitPolling();
+}
+
+function setBoundsSafe(win, bounds) {
+  if (!win || win.isDestroyed()) return;
+  const wasResizable = win.isResizable();
+  if (!wasResizable) win.setResizable(true);
+  win.setBounds(bounds, false);
+  if (!wasResizable) win.setResizable(false);
 }
 
 function setZeroG(active) {
@@ -809,9 +903,11 @@ function setZeroG(active) {
     dockedBounds = mainWin.getBounds();
     isModalOpen = false;
     isZeroG = true;
-    const wa = screen.getPrimaryDisplay().workArea;
-    mainWin.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
-    mainWin.setIgnoreMouseEvents(true, { forward: true });
+    syncMiniHitPolling();
+    const disp = screen.getDisplayMatching(dockedBounds) || screen.getPrimaryDisplay();
+    const wa = disp.workArea;
+    setBoundsSafe(mainWin, { x: wa.x, y: wa.y, width: wa.width, height: wa.height });
+    setWindowIgnoreMouse(true);
     if (isTopmost) applyTopmost(mainWin, true);
     return {
       active: true,
@@ -825,7 +921,8 @@ function setZeroG(active) {
     };
   } else {
     isZeroG = false;
-    mainWin.setIgnoreMouseEvents(false);
+    miniHitRects = [];
+    setWindowIgnoreMouse(false);
     const miniSize = getMiniWindowSize(miniScale);
     const restore = dockedBounds || {
       ...getDefaultDockedPos(isMini ? miniSize.width : FULL_W, isMini ? miniSize.height : FULL_H),
@@ -833,8 +930,9 @@ function setZeroG(active) {
       height: isMini ? miniSize.height : FULL_H,
     };
     const clamped = clampToWorkArea(restore.x, restore.y, restore.width, restore.height);
-    mainWin.setBounds({ x: clamped.x, y: clamped.y, width: restore.width, height: restore.height }, false);
+    setBoundsSafe(mainWin, { x: clamped.x, y: clamped.y, width: restore.width, height: restore.height });
     if (isTopmost) applyTopmost(mainWin, true);
+    syncMiniHitPolling();
     return { active: false };
   }
 }
@@ -843,13 +941,15 @@ function resetPosition() {
   if (!mainWin) return;
   if (isZeroG) setZeroG(false);
   isModalOpen = false;
+  miniHitRects = [];
   const miniSize = getMiniWindowSize(miniScale);
   const w = isMini ? miniSize.width : FULL_W;
   const h = isMini ? miniSize.height : FULL_H;
   const pos = getDefaultDockedPos(w, h);
-  mainWin.setBounds({ x: pos.x, y: pos.y, width: w, height: h }, false);
+  setBoundsSafe(mainWin, { x: pos.x, y: pos.y, width: w, height: h });
   if (!mainWin.isVisible()) mainWin.show();
   mainWin.focus();
+  syncMiniHitPolling();
   savePetPatch({ x: pos.x, y: pos.y });
   buildTrayMenu();
 }
@@ -982,9 +1082,14 @@ function createWindow() {
     applyTopmost(mainWin, isTopmost);
     mainWin.show();
     mainWin.moveTop();
+    syncMiniHitPolling();
   });
   mainWin.on('show', () => {
     if (isTopmost && mainWin && !mainWin.isDestroyed()) applyTopmost(mainWin, true);
+    syncMiniHitPolling();
+  });
+  mainWin.on('hide', () => {
+    syncMiniHitPolling();
   });
   mainWin.on('blur', () => {
     if (isTopmost && mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) {
@@ -1075,7 +1180,7 @@ ipcMain.handle('hajimi:feed-files', async (event, files, source) => {
     return result;
   } catch (error) {
     appendLog(`[file-feed] ${error.message}`);
-    return { ok: false };
+    return { ok: false, error: error.message };
   } finally { feedingFiles = false; }
 });
 
@@ -1170,12 +1275,14 @@ ipcMain.on('hajimi:drag-mini', (event, phase, offset) => {
       savePetPatch(pos);
     }
     miniDragOffset = null;
+    evaluateMiniClickThrough();
     return;
   }
   if (!isMini || isZeroG || isModalOpen) return;
   if (phase === 'start') {
     if (!Number.isFinite(offset?.x) || !Number.isFinite(offset?.y)) return;
     miniDragOffset = offset;
+    setWindowIgnoreMouse(false);
   }
   if ((phase === 'start' || phase === 'move') && miniDragOffset) {
     const cursor = screen.getCursorScreenPoint();
@@ -1184,9 +1291,28 @@ ipcMain.on('hajimi:drag-mini', (event, phase, offset) => {
 });
 ipcMain.handle('hajimi:set-modal', (_e, open) => { setModalExpanded(open); return true; });
 ipcMain.handle('hajimi:set-zerog', (_e, active) => setZeroG(active));
-ipcMain.on('hajimi:set-click-through', (_e, ignore) => {
-  if (!mainWin || !isZeroG) return;
-  mainWin.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+ipcMain.on('hajimi:set-click-through', (event, ignore) => {
+  if (!mainWin || mainWin.isDestroyed() || event.sender !== mainWin.webContents) return;
+  if (isZeroG) {
+    setWindowIgnoreMouse(Boolean(ignore));
+    return;
+  }
+  if (isMini && !isModalOpen && !miniDragOffset && !miniForceInteractive) {
+    setWindowIgnoreMouse(Boolean(ignore));
+  }
+});
+ipcMain.on('hajimi:set-mini-hit-region', (event, payload) => {
+  if (!mainWin || mainWin.isDestroyed() || event.sender !== mainWin.webContents) return;
+  const rects = Array.isArray(payload?.rects)
+    ? payload.rects.filter((r) => (
+      r && Number.isFinite(r.left) && Number.isFinite(r.top)
+      && Number.isFinite(r.right) && Number.isFinite(r.bottom)
+      && r.right > r.left && r.bottom > r.top
+    ))
+    : [];
+  miniHitRects = rects;
+  miniForceInteractive = Boolean(payload?.forceInteractive);
+  evaluateMiniClickThrough();
 });
 ipcMain.handle('hajimi:reset-pos', () => { resetPosition(); return true; });
 ipcMain.handle('hajimi:hide', () => {
@@ -1232,6 +1358,8 @@ if (!gotLock) {
   app.on('before-quit', () => {
     isQuitting = true;
     clearInterval(liveWatchTimer);
+    clearInterval(miniHitPollTimer);
+    miniHitPollTimer = null;
     try {
       if (tray && !tray.isDestroyed()) tray.destroy();
     } catch {}

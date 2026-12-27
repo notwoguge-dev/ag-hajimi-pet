@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('hajimiDesktop', {
   setModal: (open) => ipcRenderer.invoke('hajimi:set-modal', open),
   setZeroG: (active) => ipcRenderer.invoke('hajimi:set-zerog', active),
   setClickThrough: (ignore) => ipcRenderer.send('hajimi:set-click-through', ignore),
+  setMiniHitRegion: (payload) => ipcRenderer.send('hajimi:set-mini-hit-region', payload),
   setSourceMode: (mode) => ipcRenderer.invoke('hajimi:set-source-mode', mode),
   reloadForms: () => ipcRenderer.invoke('hajimi:reload-forms'),
   saveFormSprite: (formId, slot, dataUrl) => ipcRenderer.invoke('hajimi:save-form-sprite', { formId, slot, dataUrl }),
