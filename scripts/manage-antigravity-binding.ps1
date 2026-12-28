@@ -6,12 +6,16 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\antigravity-window.ps1"
 
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$PetAppDir = Join-Path $RepoRoot 'pet-app'
+$StateDir = if ($env:HAJIMI_STATE_DIR) { $env:HAJIMI_STATE_DIR } else { Join-Path $RepoRoot 'state' }
+$PetAppPattern = [regex]::Escape($PetAppDir) -replace '\\\\', '[\\/]'
 $RunKeyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $RunValueName = 'HajimiAntigravityBinder'
-$VbsPath = 'D:\Tools\ag-hajimi-theme\scripts\start-pet-binder.vbs'
+$VbsPath = Join-Path $PSScriptRoot 'start-pet-binder.vbs'
 $RunValueData = "wscript.exe //nologo `"$VbsPath`""
-$ControlPath = 'D:\Tools\ag-hajimi-theme\state\binder_control.json'
-$PetStatePath = 'D:\Tools\ag-hajimi-theme\state\pet_state.json'
+$ControlPath = Join-Path $StateDir 'binder_control.json'
+$PetStatePath = Join-Path $StateDir 'pet_state.json'
 
 function Get-BinderProcesses {
     $all = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue
@@ -28,7 +32,7 @@ function Get-PetProcesses {
     $all = Get-CimInstance Win32_Process -Filter "Name='electron.exe'" -ErrorAction SilentlyContinue
     $matched = @()
     foreach ($p in $all) {
-        if ($p.CommandLine -and ($p.CommandLine -match 'ag-hajimi-theme[\\/]pet-app')) {
+        if ($p.CommandLine -and ($p.CommandLine -match $PetAppPattern)) {
             $matched += $p
         }
     }

@@ -11,11 +11,11 @@ import random
 from collections import deque
 from PIL import Image, ImageDraw, ImageFilter
 
-WORK_DIR = r"D:\Tools\ag-hajimi-theme"
+WORK_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_DIR = os.path.join(WORK_DIR, "assets", "raw")
 OUT_DIR = os.path.join(WORK_DIR, "assets")
 OUT_512_DIR = os.path.join(WORK_DIR, "assets", "sprites_512")
-PLUGIN_ASSETS = r"C:\Users\yanglin\.gemini\config\plugins\hajimi-starry-theme\assets"
+PLUGIN_ASSETS = os.path.join(os.path.expanduser("~"), ".gemini", "config", "plugins", "hajimi-starry-theme", "assets")
 
 os.makedirs(OUT_DIR, exist_ok=True)
 os.makedirs(OUT_512_DIR, exist_ok=True)

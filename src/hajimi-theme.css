@@ -5,7 +5,7 @@
    说明（零侵入官方插件架构映射）：
    - 本样式表作为独立预览（dist/preview.html）与设计源基准保留。
    - Antigravity 桌面端官方主题插件不开放任意宿主 DOM CSS/JS 注入，因此正式主题已通过
-     `C:\Users\yanglin\.gemini\config\plugins\hajimi-starry-theme\themes\` 下的
+     `~/.gemini/config/plugins/hajimi-starry-theme/themes/` 下的
      `hajimi-light.json`（「星梦甜紫」）与 `hajimi-dark.json`（「暗夜星穹」）映射等价色板：
        --hj-bg-page   -> seeds.background  (#F9F0FF / #15122B)
        --hj-text      -> seeds.foreground  (#2D1B54 / #F6F1FF)

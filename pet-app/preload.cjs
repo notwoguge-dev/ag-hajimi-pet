@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('hajimiDesktop', {
   setMiniHitRegion: (payload) => ipcRenderer.send('hajimi:set-mini-hit-region', payload),
   setSourceMode: (mode) => ipcRenderer.invoke('hajimi:set-source-mode', mode),
   reloadForms: () => ipcRenderer.invoke('hajimi:reload-forms'),
+  refreshQuota: () => ipcRenderer.invoke('hajimi:refresh-quota'),
   saveFormSprite: (formId, slot, dataUrl) => ipcRenderer.invoke('hajimi:save-form-sprite', { formId, slot, dataUrl }),
   resetPos: () => ipcRenderer.invoke('hajimi:reset-pos'),
   hide: () => ipcRenderer.invoke('hajimi:hide'),
@@ -22,6 +23,10 @@ contextBridge.exposeInMainWorld('hajimiDesktop', {
   onLiveState: (cb) => {
     if (typeof cb !== 'function') return;
     ipcRenderer.on('hajimi:live-state', (_event, data) => cb(data));
+  },
+  onQuotaState: (cb) => {
+    if (typeof cb !== 'function') return;
+    ipcRenderer.on('hajimi:quota-state', (_event, data) => cb(data));
   },
   onFormsUpdated: (cb) => {
     if (typeof cb !== 'function') return;

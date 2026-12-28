@@ -7,7 +7,7 @@ import os
 from collections import deque
 from PIL import Image, ImageDraw
 
-WORK_DIR = r"D:\Tools\ag-hajimi-theme"
+WORK_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_DIR = os.path.join(WORK_DIR, "assets", "raw")
 OUT_DIR = os.path.join(WORK_DIR, "assets")
 OUT_512_DIR = os.path.join(WORK_DIR, "assets", "sprites_512")

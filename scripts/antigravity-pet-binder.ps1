@@ -1,11 +1,13 @@
 $ErrorActionPreference = 'Stop'
 
-$PetAppDir = 'D:\Tools\ag-hajimi-theme\pet-app'
-$ElectronExe = 'D:\Tools\ag-hajimi-theme\pet-app\node_modules\electron\dist\electron.exe'
-$StateDir = 'D:\Tools\ag-hajimi-theme\state'
-$PetStatePath = 'D:\Tools\ag-hajimi-theme\state\pet_state.json'
-$ControlPath = 'D:\Tools\ag-hajimi-theme\state\binder_control.json'
-$LogPath = 'D:\Tools\ag-hajimi-theme\state\binder.log'
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$PetAppDir = Join-Path $RepoRoot 'pet-app'
+$ElectronExe = Join-Path $PetAppDir 'node_modules\electron\dist\electron.exe'
+$StateDir = if ($env:HAJIMI_STATE_DIR) { $env:HAJIMI_STATE_DIR } else { Join-Path $RepoRoot 'state' }
+$PetStatePath = Join-Path $StateDir 'pet_state.json'
+$ControlPath = Join-Path $StateDir 'binder_control.json'
+$LogPath = Join-Path $StateDir 'binder.log'
+$PetAppPattern = [regex]::Escape($PetAppDir) -replace '\\\\', '[\\/]'
 $PollIntervalMs = 2000
 $StartDelayMs = 1200
 $ExitGraceSeconds = 5
@@ -54,7 +56,7 @@ function Get-HajimiPetPids {
     try {
         $cimProcs = Get-CimInstance Win32_Process -Filter "Name='electron.exe'" -ErrorAction SilentlyContinue
         foreach ($cp in $cimProcs) {
-            if ($cp.ExecutablePath -eq $ElectronExe -and $cp.CommandLine -and ($cp.CommandLine -match 'ag-hajimi-theme[\\/]pet-app')) {
+            if ($cp.ExecutablePath -eq $ElectronExe -and $cp.CommandLine -and ($cp.CommandLine -match $PetAppPattern)) {
                 $results += [pscustomobject]@{
                     Pid = [int]$cp.ProcessId
                     IsMain = ($cp.CommandLine -notmatch '--type=')

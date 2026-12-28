@@ -20,7 +20,7 @@ import re
 from collections import deque
 from PIL import Image, ImageDraw
 
-ROOT_DIR = r"D:\Tools\ag-hajimi-theme"
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FORMS_DIR = os.path.join(ROOT_DIR, "assets", "forms")
 
 DEFAULT_FILES = {

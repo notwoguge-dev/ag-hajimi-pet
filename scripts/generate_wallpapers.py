@@ -9,11 +9,11 @@ from __future__ import annotations
 import os
 import sys
 
-sys.path.insert(0, r"D:\Tools\ag-hajimi-theme\scripts")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import prepare_assets as pa
 from PIL import Image
 
-PLUGIN_ASSETS = r"C:\Users\yanglin\.gemini\config\plugins\hajimi-starry-theme\assets"
+PLUGIN_ASSETS = os.path.join(os.path.expanduser("~"), ".gemini", "config", "plugins", "hajimi-starry-theme", "assets")
 
 
 def star4(cx: float, cy: float, r: float) -> str:
@@ -205,7 +205,8 @@ def build_eyecare_col_svg(bg: str, rail1: str, rail2: str, veil_alpha: float) ->
 def build_col_pet_svgs() -> None:
     """Create col-light.svg & col-dark.svg using native SMIL so Hajimi waves smoothly everywhere."""
     import io, base64
-    idle = Image.open(r"D:\Tools\ag-hajimi-theme\assets\idle_sheet.png").convert("RGBA")
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    idle = Image.open(os.path.join(repo_root, "assets", "idle_sheet.png")).convert("RGBA")
     frames = pa.slice_frames_aligned(idle, out_size=144)
     b64_frames = []
     for fr in frames:

@@ -1,6 +1,7 @@
 (() => {
   const api = window.hajimiDesktop;
   const arbiter = window.HajimiSourceArbiter;
+  const quotaHelper = window.HajimiQuotaState;
   const STATE_KEYS = [
     'idle', 'typing', 'overload', 'tokenOut',
     'thinking', 'tool', 'approval', 'done',
@@ -116,6 +117,11 @@
   let tokenPct = 85;
   let tempPct = 22;
   let affinityXp = 35;
+  let quotaInfo = quotaHelper.emptyQuotaInfo('starting');
+  let quotaAlertState = quotaHelper.createQuotaAlertState();
+  let quotaAlertActive = false;
+  let quotaAlertDismissed = false;
+  let quotaAlertReasons = [];
   let speedMultiplier = 1.0;
   let themeMode = 'system'; // 'system' | 'night' | 'pastel'
   let systemTheme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'night' : 'pastel';
@@ -926,16 +932,84 @@
     }
   }
 
+  function getRestingMood() {
+    return (quotaAlertActive && sourceMode !== 'codex')
+      ? quotaHelper.getDefaultIdleMood(true)
+      : 'idle';
+  }
+
+  function resolveIdleMood(mood) {
+    return mood === 'idle' ? getRestingMood() : mood;
+  }
+
+  function applyQuotaUpdate(nextQuota, { silent = false } = {}) {
+    const wasActive = quotaAlertActive;
+    const prevDismissSig = JSON.stringify(quotaAlertState);
+    quotaInfo = (nextQuota && typeof nextQuota === 'object')
+      ? nextQuota
+      : quotaHelper.emptyQuotaInfo('offline');
+
+    const rec = quotaHelper.reconcileQuotaAlert(quotaAlertState, quotaInfo);
+    quotaAlertState = rec.alertState;
+    quotaAlertActive = rec.active;
+    quotaAlertDismissed = rec.dismissed;
+    quotaAlertReasons = rec.reasons;
+
+    if (quotaInfo.available && typeof quotaInfo.effectivePct === 'number') {
+      tokenPct = Math.max(0, Math.min(100, Math.round(quotaInfo.effectivePct)));
+    }
+
+    if (JSON.stringify(quotaAlertState) !== prevDismissSig) {
+      scheduleSave();
+    }
+
+    renderBars();
+
+    if (silent || fileFeedActive || transformState.active || sourceMode === 'codex') {
+      return;
+    }
+
+    const now = Date.now();
+    if (quotaAlertActive && now >= manualLockUntil) {
+      if (currentState === 'idle' || currentState === 'slacking' || currentState === 'sleepy') {
+        if (activeForm !== 'antigravity') setForm('antigravity', { triggerMorph: false });
+        setState('tokenOut', { persist: false });
+        if (!wasActive) {
+          SFX.cry();
+          triggerJelly();
+          spawnCanvasParticles('💧', '#67E8F9', 5, 'down');
+          say(quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons), 4600);
+        }
+      }
+    } else if (wasActive && !quotaAlertActive && !quotaAlertDismissed && currentState === 'tokenOut' && now >= manualLockUntil) {
+      setState('idle', { persist: false });
+      SFX.chime();
+      triggerJelly();
+      spawnCanvasParticles('✨', '#FFC845', 6, 'up');
+      say('额度恢复啦！钱包又鼓起来了喵~ ✨', 3600);
+    }
+  }
+
   function syncMiniOrbUrgency() {
     const coolOrb = $('mini-orb-cool');
     const fishOrb = $('mini-orb-fish');
+    const showLowFish = Boolean(
+      (quotaAlertActive && sourceMode !== 'codex')
+      || (!quotaInfo.available && tokenPct <= 20)
+      || currentState === 'tokenOut'
+    );
     if (coolOrb) coolOrb.classList.toggle('orb-urgent', tempPct >= 85 || currentState === 'overload');
-    if (fishOrb) fishOrb.classList.toggle('orb-urgent', tokenPct <= 20 || currentState === 'tokenOut');
+    if (fishOrb) {
+      fishOrb.classList.toggle('orb-urgent', showLowFish);
+      fishOrb.title = quotaAlertActive
+        ? '喂鲷鱼烧（解除钱包空空状态）'
+        : (quotaInfo.available ? '喂鲷鱼烧（投喂互动）' : '喂鲷鱼烧 (+35% Token)');
+    }
   }
 
   function scheduleSave(immediate = false) {
     clearTimeout(saveTimer);
-    const safeMood = currentState === 'transform' ? (transformState.pendingMood || 'idle') : currentState;
+    const safeMood = currentState === 'transform' ? (transformState.pendingMood || getRestingMood()) : currentState;
     const run = () => {
       api.saveState({
         theme: themeMode,
@@ -950,6 +1024,7 @@
         alwaysOnTop,
         miniMode,
         manualLockUntil,
+        quotaDismissal: quotaAlertState,
       }).catch(() => {});
     };
     if (immediate) run();
@@ -966,6 +1041,7 @@
     if (autoRevertMs > 0) {
       autoRevertTimer = setTimeout(() => {
         if (currentState === next && Date.now() >= manualLockUntil) {
+          const targetRevert = resolveIdleMood(revertMood);
           if (sourceMode === 'auto') {
             const curSnap = sourceStates[activeSource];
             if (curSnap && curSnap.mood === next && curSnap.autoRevertMs > 0) {
@@ -975,7 +1051,10 @@
             const switched = reconcileAutoSource({ allowMorph: true });
             if (switched) return;
           }
-          setState(revertMood, { persist: false });
+          if (targetRevert === 'tokenOut' && activeForm !== 'antigravity') {
+            setForm('antigravity', { triggerMorph: false });
+          }
+          setState(targetRevert, { persist: false });
         }
       }, autoRevertMs);
     }
@@ -984,6 +1063,7 @@
       btn.classList.toggle('active', btn.dataset.state === next);
     });
     appFrame.classList.toggle('approval-alert', next === 'approval');
+    appFrame.classList.toggle('quota-low-alert', Boolean(quotaAlertActive && sourceMode !== 'codex' && next === 'tokenOut'));
     if (next === 'overload') {
       appFrame.classList.add('overload-alert', 'frame-shake');
       setTimeout(() => appFrame.classList.remove('frame-shake'), 350);
@@ -1002,23 +1082,91 @@
     tokenPct = Math.max(0, Math.min(100, Math.round(tokenPct)));
     tempPct = Math.max(15, Math.min(100, Math.round(tempPct)));
 
+    const quotaRow = $('quota-row');
+    const titleLbl = $('quota-title-label');
+    const grpBadge = $('quota-group-badge');
+    const disBadge = $('quota-dismissed-badge');
+    const readout = $('quota-readout');
     const segBox = $('token-segments');
-    segBox.innerHTML = '';
-    const filled = Math.ceil(tokenPct / 10);
-    for (let i = 0; i < 10; i++) {
-      const c = document.createElement('div');
-      c.className = 'token-seg';
-      if (i < filled) {
-        if (tokenPct <= 20) c.classList.add('seg-low');
-        else if (i < 4) c.classList.add('seg-cyan');
-        else if (i < 7) c.classList.add('seg-lav');
-        else c.classList.add('seg-pink');
-      } else {
-        c.classList.add('seg-empty');
-      }
-      segBox.appendChild(c);
+    const dualTracks = $('quota-dual-tracks');
+
+    if (quotaRow) {
+      quotaRow.title = quotaHelper.buildQuotaTooltip(quotaInfo, quotaAlertActive, quotaAlertDismissed);
     }
-    $('token-text').textContent = `${tokenPct}%`;
+
+    if (quotaInfo && quotaInfo.available) {
+      if (titleLbl) titleLbl.textContent = '🔋 AG 额度';
+      if (grpBadge) {
+        grpBadge.textContent = quotaInfo.shortGroupLabel || 'AG';
+        grpBadge.classList.remove('hidden');
+      }
+      if (disBadge) disBadge.classList.toggle('hidden', !quotaAlertDismissed);
+      if (segBox) segBox.classList.add('hidden');
+      if (dualTracks) dualTracks.classList.remove('hidden');
+
+      const p5 = quotaInfo.fiveHourPct;
+      const pw = quotaInfo.weeklyPct;
+      const clsFor = (v) => (v === null ? '' : v < quotaHelper.LOW_QUOTA_THRESHOLD ? ' quota-chip-low' : v < 30 ? ' quota-chip-warn' : '');
+      if (readout) {
+        readout.innerHTML = '';
+        const c5 = document.createElement('span');
+        c5.className = `quota-chip${clsFor(p5)}`;
+        c5.textContent = `5h ${quotaHelper.formatQuotaPercent(p5)}`;
+        const cw = document.createElement('span');
+        cw.className = `quota-chip${clsFor(pw)}`;
+        cw.textContent = `周 ${quotaHelper.formatQuotaPercent(pw)}`;
+        readout.appendChild(c5);
+        readout.appendChild(cw);
+      }
+
+      const f5 = $('quota-5h-fill');
+      const fw = $('quota-weekly-fill');
+      if (f5) {
+        const w5 = p5 === null ? 0 : Math.max(0, Math.min(100, p5));
+        f5.style.width = `${w5}%`;
+        f5.className = `quota-mini-fill${p5 !== null && p5 < quotaHelper.LOW_QUOTA_THRESHOLD ? ' fill-low' : p5 !== null && p5 < 30 ? ' fill-warn' : ''}`;
+      }
+      if (fw) {
+        const ww = pw === null ? 0 : Math.max(0, Math.min(100, pw));
+        fw.style.width = `${ww}%`;
+        fw.className = `quota-mini-fill fill-weekly${pw !== null && pw < quotaHelper.LOW_QUOTA_THRESHOLD ? ' fill-low' : pw !== null && pw < 30 ? ' fill-warn' : ''}`;
+      }
+    } else {
+      if (titleLbl) titleLbl.textContent = '🔋 Token 能量';
+      if (grpBadge) {
+        grpBadge.textContent = '未连Monitor';
+        grpBadge.classList.remove('hidden');
+      }
+      if (disBadge) disBadge.classList.add('hidden');
+      if (segBox) segBox.classList.remove('hidden');
+      if (dualTracks) dualTracks.classList.add('hidden');
+
+      if (segBox) {
+        segBox.innerHTML = '';
+        const filled = Math.ceil(tokenPct / 10);
+        for (let i = 0; i < 10; i++) {
+          const c = document.createElement('div');
+          c.className = 'token-seg';
+          if (i < filled) {
+            if (tokenPct <= 20) c.classList.add('seg-low');
+            else if (i < 4) c.classList.add('seg-cyan');
+            else if (i < 7) c.classList.add('seg-lav');
+            else c.classList.add('seg-pink');
+          } else {
+            c.classList.add('seg-empty');
+          }
+          segBox.appendChild(c);
+        }
+      }
+      if (readout) {
+        readout.innerHTML = '';
+        const tv = document.createElement('span');
+        tv.id = 'token-text';
+        tv.className = 'token-val';
+        tv.textContent = `${tokenPct}%`;
+        readout.appendChild(tv);
+      }
+    }
 
     const tEl = $('temp-text');
     const tFill = $('temp-fill');
@@ -1030,12 +1178,40 @@
     const lv = Math.min(9, Math.floor(affinityXp / 100) + 1);
     $('affinity-label').textContent = `Lv.${lv} 星穹铲屎官`;
     $('affinity-bar').style.width = `${affinityXp % 100}%`;
+
     const msToken = $('mini-stat-token');
     const msTemp = $('mini-stat-temp');
     const msLv = $('mini-stat-lv');
-    if (msToken) msToken.textContent = `🔋${tokenPct}%`;
+    const miniPill = $('mini-status-pill');
+    if (msToken) {
+      if (quotaInfo && quotaInfo.available) {
+        const p5 = quotaInfo.fiveHourPct;
+        const pw = quotaInfo.weeklyPct;
+        const cls5 = p5 !== null && p5 < quotaHelper.LOW_QUOTA_THRESHOLD ? 'mini-quota-low' : p5 !== null && p5 < 30 ? 'mini-quota-warn' : '';
+        const clsw = pw !== null && pw < quotaHelper.LOW_QUOTA_THRESHOLD ? 'mini-quota-low' : pw !== null && pw < 30 ? 'mini-quota-warn' : '';
+        msToken.innerHTML = '';
+        const s5 = document.createElement('span');
+        if (cls5) s5.className = cls5;
+        s5.textContent = `5h ${quotaHelper.formatQuotaPercent(p5)}`;
+        const sep = document.createElement('span');
+        sep.className = 'mini-stat-sep';
+        sep.textContent = ' · ';
+        const sw = document.createElement('span');
+        if (clsw) sw.className = clsw;
+        sw.textContent = `周${quotaHelper.formatQuotaPercent(pw)}`;
+        msToken.appendChild(s5);
+        msToken.appendChild(sep);
+        msToken.appendChild(sw);
+      } else {
+        msToken.textContent = `🔋${tokenPct}%`;
+      }
+    }
     if (msTemp) msTemp.textContent = `🌡️${tempPct}%`;
     if (msLv) msLv.textContent = `Lv.${lv}`;
+    if (miniPill) {
+      miniPill.classList.toggle('quota-low-alert', Boolean(quotaAlertActive && sourceMode !== 'codex'));
+    }
+    appFrame.classList.toggle('quota-low-alert', Boolean(quotaAlertActive && sourceMode !== 'codex' && currentState === 'tokenOut'));
     syncMiniOrbUrgency();
   }
 
@@ -1349,14 +1525,19 @@
     }
     if (currentState === 'tokenOut') {
       SFX.cry();
-      say('没币了呜呜…先喂鲷鱼烧或星币嘛 😭');
+      say(
+        quotaAlertActive
+          ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons)
+          : '没币了呜呜…快喂我鲷鱼烧嘛 🐟😭',
+        3400,
+      );
       spawnCanvasParticles('💧', '#67E8F9', 4, 'down');
       return;
     }
     SFX.pet(petCombo);
     affinityXp += 12;
     renderBars();
-    setState('petting', { lockMs: 2200, autoRevertMs: 2200, revertMood: 'idle', persist: false });
+    setState('petting', { lockMs: 2200, autoRevertMs: 2200, revertMood: getRestingMood(), persist: false });
     const zc = zone ? ZONE_PET_CONFIG[zone] : null;
     if (zc) {
       zc.particles.forEach(([ch, col, cnt]) => spawnCanvasParticles(ch, col, cnt, 'up'));
@@ -1456,10 +1637,11 @@
         fileFeedActive = false;
         manualLockUntil = 0;
         const latest = sourceStates[activeSource];
-        const mood = latest ? arbiter.getEffectiveMood(latest, Date.now()) : previousMood;
+        const rawMood = latest ? arbiter.getEffectiveMood(latest, Date.now()) : previousMood;
+        const mood = (STATE_KEYS.includes(rawMood) && rawMood !== 'transform') ? resolveIdleMood(rawMood) : getRestingMood();
         const form = latest?.form || previousForm;
         setForm(resolveVisualFormForMood(form, mood), { triggerMorph: false });
-        setState(STATE_KEYS.includes(mood) && mood !== 'transform' ? mood : 'idle', { persist: false });
+        setState(mood, { persist: false });
       }
     }
   });
@@ -1724,15 +1906,53 @@
     }
     touchActivity();
     if (toy === 'fish') {
-      SFX.fish(); tokenPct = Math.min(100, tokenPct + 35); affinityXp += 15; renderBars();
-      setState('eating', { lockMs: 3500, autoRevertMs: 3500, revertMood: 'idle', persist: true });
-      triggerJelly(); spawnCanvasParticles('🐟', '#FFC845', 5, 'up'); spawnCanvasParticles('💖', '#FF4DA6', 3, 'up');
-      say('嚼嚼嚼！金黄鲷鱼烧超香，Token +35% 🐟');
+      const wasQuotaAlert = quotaAlertActive || (currentState === 'tokenOut' && quotaInfo.available && quotaInfo.isLow);
+      const wasTokenOut = currentState === 'tokenOut';
+      SFX.fish();
+      affinityXp += 15;
+      if (wasQuotaAlert) {
+        quotaAlertState = quotaHelper.dismissQuotaAlert(quotaAlertState, quotaInfo, Date.now());
+        const rec = quotaHelper.reconcileQuotaAlert(quotaAlertState, quotaInfo);
+        quotaAlertState = rec.alertState;
+        quotaAlertActive = rec.active;
+        quotaAlertDismissed = rec.dismissed;
+        quotaAlertReasons = rec.reasons;
+        renderBars();
+        setState('eating', { lockMs: 3500, autoRevertMs: 3500, revertMood: 'idle', persist: true });
+        triggerJelly();
+        spawnCanvasParticles('🐟', '#FFC845', 6, 'up');
+        spawnCanvasParticles('💖', '#FF4DA6', 4, 'up');
+        say('嚼嚼嚼！金黄鲷鱼烧续命成功，钱包空空状态已解除，恢复欢迎动作喵~ 🐟✨', 4000);
+      } else {
+        if (!quotaInfo.available) tokenPct = Math.min(100, tokenPct + 35);
+        renderBars();
+        setState('eating', { lockMs: 3500, autoRevertMs: 3500, revertMood: getRestingMood(), persist: true });
+        triggerJelly();
+        spawnCanvasParticles('🐟', '#FFC845', 5, 'up');
+        spawnCanvasParticles('💖', '#FF4DA6', 3, 'up');
+        if (wasTokenOut) {
+          say('嚼嚼嚼！吃到金黄鲷鱼烧，满血复活啦喵~ 🐟✨', 3400);
+        } else if (quotaInfo.available) {
+          say('嚼嚼嚼！金黄鲷鱼烧超香的喵~ 🐟✨');
+        } else {
+          say('嚼嚼嚼！金黄鲷鱼烧超香，Token +35% 🐟');
+        }
+      }
     } else if (toy === 'coin') {
-      SFX.coin(); tokenPct = Math.min(100, tokenPct + 50); affinityXp += 12; renderBars();
-      setState('done', { lockMs: 3200, autoRevertMs: 3200, revertMood: 'idle', persist: true });
-      triggerJelly(); spawnCanvasParticles('🪙', '#FFC845', 7, 'up');
-      say('叮铃铃！钱包鼓起来啦！Token +50% ✨');
+      SFX.coin();
+      if (!quotaInfo.available) tokenPct = Math.min(100, tokenPct + 50);
+      affinityXp += 12;
+      renderBars();
+      setState('done', { lockMs: 3200, autoRevertMs: 3200, revertMood: getRestingMood(), persist: true });
+      triggerJelly();
+      spawnCanvasParticles('🪙', '#FFC845', 7, 'up');
+      if (quotaAlertActive) {
+        say('叮铃铃！谢谢星币打赏~（要解除钱包空空请喂🐟鲷鱼烧喵）✨', 3600);
+      } else if (quotaInfo.available) {
+        say('叮铃铃！闪亮星币打赏收到啦喵~ ✨');
+      } else {
+        say('叮铃铃！钱包鼓起来啦！Token +50% ✨');
+      }
     } else if (toy === 'overclock') {
       SFX.overload(); tempPct = Math.min(100, Math.max(92, tempPct + 35)); renderBars();
       setState('overload', { lockMs: 7000, persist: true });
@@ -1742,7 +1962,7 @@
       SFX.cool(); tempPct = Math.max(15, tempPct - 35); renderBars();
       spawnCanvasParticles('❄️', '#67E8F9', 7, 'up');
       if (tempPct < 85 && currentState === 'overload') {
-        setState('idle', { lockMs: 4000, persist: true });
+        setState(getRestingMood(), { lockMs: 4000, persist: true });
         say('呼——凉快下来啦！散热成功 ❄️');
       } else {
         triggerJelly(); say('冰冰凉凉好舒服喵~ ❄️'); scheduleSave(true);
@@ -1968,9 +2188,9 @@
       activeSource = 'antigravity';
       const ag = sourceStates.antigravity;
       const agMood = ag ? arbiter.getEffectiveMood(ag, now) : 'idle';
-      const targetMood = STATE_KEYS.includes(agMood) ? agMood : 'idle';
+      const targetMood = resolveIdleMood(STATE_KEYS.includes(agMood) ? agMood : 'idle');
       if (activeForm !== 'antigravity') {
-        startFormTransform('antigravity', { targetMood, speech: ag?.speech || '' });
+        startFormTransform('antigravity', { targetMood, speech: targetMood === 'tokenOut' && quotaAlertActive ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons) : (ag?.speech || '') });
       } else {
         updateFormChrome();
         setState(targetMood, { persist: false });
@@ -1989,16 +2209,20 @@
       if (winState) {
         activeSource = winSrc;
         const winMood = arbiter.getEffectiveMood(winState, now);
-        const targetMood = STATE_KEYS.includes(winMood) ? winMood : 'idle';
+        const rawMood = STATE_KEYS.includes(winMood) ? winMood : 'idle';
         const rawForm = (winState.form && FORMS_META[winState.form])
           ? winState.form
           : (FORMS_META[winSrc] ? winSrc : 'antigravity');
+        const targetMood = rawForm === 'antigravity' ? resolveIdleMood(rawMood) : rawMood;
         const targetForm = resolveVisualFormForMood(rawForm, targetMood);
-        if (typeof winState.tokenPct === 'number') tokenPct = winState.tokenPct;
+        if (!quotaInfo.available && typeof winState.tokenPct === 'number') tokenPct = winState.tokenPct;
         if (typeof winState.tempPct === 'number') tempPct = winState.tempPct;
         renderBars();
+        const nextSpeech = (rawMood === 'idle' && targetMood === 'tokenOut' && quotaAlertActive)
+          ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons)
+          : (winState.speech || '');
         if (activeForm !== targetForm) {
-          startFormTransform(targetForm, { targetMood, speech: winState.speech || '' });
+          startFormTransform(targetForm, { targetMood, speech: nextSpeech });
         } else {
           updateFormChrome();
           setState(targetMood, { persist: false });
@@ -2007,6 +2231,7 @@
         updateFormChrome();
       }
     }
+    renderBars();
     scheduleSave();
   }
 
@@ -2015,13 +2240,15 @@
     const nextForm = activeForm === 'codex' ? 'antigravity' : 'codex';
     const landingMood = nextForm === 'codex'
       ? (isMoodAllowedInForm('codex', currentState) && currentState !== 'transform' ? currentState : 'thinking')
-      : 'idle';
+      : getRestingMood();
     manualLockUntil = Date.now() + 5000;
     startFormTransform(nextForm, {
       targetMood: landingMood,
       speech: nextForm === 'codex'
         ? '换装完成！Codex 形态上线 ⚡'
-        : '换装完成！回归星穹哈基米形态 ✦',
+        : (landingMood === 'tokenOut' && quotaAlertActive
+          ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons)
+          : '换装完成！回归星穹哈基米形态 ✦'),
       forcePlay: true,
     });
   }
@@ -2030,6 +2257,21 @@
   if (brandBadgeEl) brandBadgeEl.addEventListener('click', cycleSourceMode);
   const btnTransformEl = $('btn-transform');
   if (btnTransformEl) btnTransformEl.addEventListener('click', triggerManualTransform);
+  const quotaRowEl = $('quota-row');
+  if (quotaRowEl && api.refreshQuota) {
+    quotaRowEl.addEventListener('click', async () => {
+      touchActivity();
+      const fresh = await api.refreshQuota().catch(() => null);
+      if (fresh) {
+        applyQuotaUpdate(fresh, { silent: false });
+        if (fresh.available) {
+          showToast(`🔋 已刷新：5h ${quotaHelper.formatQuotaPercent(fresh.fiveHourPct)} · 周 ${quotaHelper.formatQuotaPercent(fresh.weeklyPct)}`);
+        } else {
+          showToast('⚠️ 未检测到 Antigravity Monitor (127.0.0.1:4599)');
+        }
+      }
+    });
+  }
 
   document.querySelectorAll('.state-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2095,7 +2337,7 @@
     const noteEl = $('modal-note');
     if (noteEl) {
       if (modalFormId === 'codex') {
-        const dirPath = FORMS_META.codex?.spritesDirPath || 'D:\\Tools\\ag-hajimi-theme\\assets\\forms\\codex\\sprites_512';
+        const dirPath = FORMS_META.codex?.spritesDirPath || 'assets/forms/codex/sprites_512';
         noteEl.textContent = `Codex 形态仅保留 4 种工作状态（思考/敲码/工具/完工）+ AG→Codex 换装；其余状态仅在哈基米形态展示。素材目录：${dirPath}\\`;
       } else {
         noteEl.textContent = '已预装哈基米全套动作（含 Codex→AG 退回换装）。随时拖入图片替换（兼容透明 / 白底 / 黑底）。';
@@ -2396,35 +2638,46 @@
     const remRevertMs = (winState.autoRevertMs > 0 && winState.revertMood && effMood === winState.mood)
       ? Math.max(0, winState.autoRevertMs - (now - (winState.updatedAt || 0)))
       : 0;
-    const targetMood = STATE_KEYS.includes(effMood) ? effMood : 'idle';
-    const revertMood = STATE_KEYS.includes(winState.revertMood) ? winState.revertMood : 'idle';
+    const rawMood = STATE_KEYS.includes(effMood) ? effMood : 'idle';
+    const rawRevertMood = STATE_KEYS.includes(winState.revertMood) ? winState.revertMood : 'idle';
     const rawTargetForm = (winState.form && FORMS_META[winState.form])
       ? winState.form
       : (FORMS_META[decision.winner] ? decision.winner : 'antigravity');
+    const targetMood = rawTargetForm === 'antigravity' ? resolveIdleMood(rawMood) : rawMood;
+    const revertMood = resolveIdleMood(rawRevertMood);
     const targetForm = resolveVisualFormForMood(rawTargetForm, targetMood);
 
-    if (decision.winner === activeSource && targetForm === activeForm) return false;
+    const needsQuotaEnforce = Boolean(
+      targetMood === 'tokenOut'
+      && quotaAlertActive
+      && (currentState === 'idle' || currentState === 'slacking' || currentState === 'sleepy')
+    );
+    if (decision.winner === activeSource && targetForm === activeForm && !needsQuotaEnforce) return false;
 
     activeSource = decision.winner;
     liveEvent = winState.event || liveEvent;
     liveUpdatedAt = Math.max(liveUpdatedAt, winState.updatedAt || 0);
-    if (typeof winState.tokenPct === 'number') tokenPct = winState.tokenPct;
+    if (!quotaInfo.available && typeof winState.tokenPct === 'number') tokenPct = winState.tokenPct;
     if (typeof winState.tempPct === 'number') tempPct = winState.tempPct;
     renderBars();
+
+    const nextSpeech = (rawMood === 'idle' && targetMood === 'tokenOut' && quotaAlertActive)
+      ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons)
+      : (winState.speech || '');
 
     if (allowMorph && targetForm !== activeForm) {
       startFormTransform(targetForm, {
         targetMood,
         autoRevertMs: remRevertMs,
         revertMood,
-        speech: winState.speech || '',
+        speech: nextSpeech,
       });
       return true;
     }
 
     setForm(targetForm, { triggerMorph: false });
     setState(targetMood, { autoRevertMs: remRevertMs, revertMood, persist: false });
-    if (winState.speech) say(winState.speech, 2800);
+    if (nextSpeech) say(nextSpeech, 2800);
     return true;
   }
 
@@ -2457,53 +2710,67 @@
     activeSource = src;
     touchActivity();
 
+    const effIncomingMood = arbiter.getEffectiveMood(data, now);
+    const rawMood = STATE_KEYS.includes(effIncomingMood) ? effIncomingMood : 'idle';
     const rawTargetForm = (data.form && FORMS_META[data.form]) ? data.form : (FORMS_META[src] ? src : 'antigravity');
-    const targetForm = resolveVisualFormForMood(rawTargetForm, data.mood);
+    const resolvedMood = rawTargetForm === 'antigravity' ? resolveIdleMood(rawMood) : rawMood;
+    const targetForm = resolveVisualFormForMood(rawTargetForm, resolvedMood);
 
     if (now < manualLockUntil) {
       setForm(targetForm, { triggerMorph: false });
       return;
     }
 
-    if (typeof data.tokenPct === 'number') tokenPct = data.tokenPct;
+    if (!quotaInfo.available && typeof data.tokenPct === 'number') tokenPct = data.tokenPct;
     if (typeof data.tempPct === 'number') tempPct = data.tempPct;
     renderBars();
 
-    const autoRevertMs = typeof data.autoRevertMs === 'number' && data.autoRevertMs > 0 ? data.autoRevertMs : 0;
-    const revertMood = STATE_KEYS.includes(data.revertMood) ? data.revertMood : 'idle';
+    const remAutoRevertMs = (typeof data.autoRevertMs === 'number' && data.autoRevertMs > 0 && effIncomingMood === data.mood)
+      ? Math.max(0, data.autoRevertMs - Math.max(0, now - ts))
+      : 0;
+    const autoRevertMs = remAutoRevertMs;
+    const rawRevertMood = STATE_KEYS.includes(data.revertMood) ? data.revertMood : 'idle';
+    const revertMood = resolveIdleMood(rawRevertMood);
+    const effectiveSpeech = (rawMood === 'idle' && resolvedMood === 'tokenOut' && quotaAlertActive)
+      ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons)
+      : (data.speech || '');
 
     if (transformState.active && targetForm === transformState.toForm) {
-      if (STATE_KEYS.includes(data.mood) && data.mood !== 'transform') {
-        transformState.pendingMood = data.mood;
+      if (STATE_KEYS.includes(resolvedMood) && resolvedMood !== 'transform') {
+        transformState.pendingMood = resolvedMood;
         transformState.pendingAutoRevertMs = autoRevertMs;
         transformState.pendingRevertMood = revertMood;
-        appFrame.classList.toggle('approval-alert', data.mood === 'approval');
+        appFrame.classList.toggle('approval-alert', resolvedMood === 'approval');
       }
-      if (data.speech) transformState.pendingSpeech = data.speech;
+      if (effectiveSpeech) transformState.pendingSpeech = effectiveSpeech;
       return;
     }
 
     if (allowMorph && targetForm !== activeForm) {
       startFormTransform(targetForm, {
-        targetMood: STATE_KEYS.includes(data.mood) ? data.mood : 'idle',
+        targetMood: resolvedMood,
         autoRevertMs,
         revertMood,
-        speech: data.speech || '',
+        speech: effectiveSpeech,
       });
       return;
     }
 
     setForm(targetForm, { triggerMorph: false });
-    if (STATE_KEYS.includes(data.mood)) {
-      setState(data.mood, { autoRevertMs, revertMood, persist: false });
-      if (data.mood === 'done') SFX.fanfare();
-      else if (data.mood === 'approval') SFX.chime();
-      else if (data.mood === 'overload') SFX.overload();
+    if (STATE_KEYS.includes(resolvedMood)) {
+      setState(resolvedMood, { autoRevertMs, revertMood, persist: false });
+      if (resolvedMood === 'done') SFX.fanfare();
+      else if (resolvedMood === 'approval') SFX.chime();
+      else if (resolvedMood === 'overload') SFX.overload();
+      else if (resolvedMood === 'tokenOut' && rawMood === 'idle' && quotaAlertActive) SFX.cry();
     }
-    if (data.speech) say(data.speech, 3200);
+    if (effectiveSpeech) say(effectiveSpeech, 3200);
   }
 
   api.onLiveState((d) => handleLiveState(d, { allowMorph: true }));
+  if (api.onQuotaState) {
+    api.onQuotaState((q) => applyQuotaUpdate(q, { silent: false }));
+  }
   if (api.onFormsUpdated) {
     api.onFormsUpdated(async (formsBundle) => {
       await loadFormSprites(formsBundle, { preserveCustom: true });
@@ -2569,6 +2836,7 @@
   // Idle easter-egg checker: 3m -> slacking, 8m (or 23:30-06:00 2m) -> sleepy
   setInterval(() => {
     if (Date.now() < manualLockUntil) return;
+    if (quotaAlertActive && sourceMode !== 'codex') return;
     if (currentState !== 'idle' && currentState !== 'slacking') return;
     const idleMs = Date.now() - lastActiveAt;
     const d = new Date();
@@ -2605,6 +2873,9 @@
     sourceMode = (ps.sourceMode === 'codex' || ps.sourceMode === 'antigravity' || ps.sourceMode === 'auto') ? ps.sourceMode : 'auto';
     alwaysOnTop = bootData.alwaysOnTop !== false;
     miniMode = Boolean(bootData.miniMode);
+    quotaAlertState = bootData.verifyQuota
+      ? quotaHelper.createQuotaAlertState()
+      : quotaHelper.createQuotaAlertState(ps.quotaDismissal);
     applyMiniScale(bootData.miniScale ?? ps.miniScale ?? 1.0);
     if (bootData.verifyHover) miniView.classList.add('hover-active');
     if (bootData.liveSources && typeof bootData.liveSources === 'object') {
@@ -2616,13 +2887,17 @@
 
     applyThemeAndChrome();
     if (miniMode && !zeroGMode) requestAnimationFrame(syncMiniHitRegion);
-    renderBars();
+    applyQuotaUpdate(bootData.quotaState, { silent: true });
     if (bootData.forms) {
       await loadFormSprites(bootData.forms, { preserveCustom: false });
     } else {
       await loadPreloadedSprites();
     }
-    setState(STATE_KEYS.includes(ps.mood) ? ps.mood : 'idle', { persist: false });
+    const savedBootMood = STATE_KEYS.includes(ps.mood) ? ps.mood : 'idle';
+    const initialMood = (quotaAlertActive && sourceMode !== 'codex' && !ACTIVE_BUSY_MOODS.has(savedBootMood))
+      ? 'tokenOut'
+      : resolveIdleMood(savedBootMood);
+    setState(initialMood, { persist: false });
     if (bootData.verifyForm && FORMS_META[bootData.verifyForm]) {
       setForm(bootData.verifyForm, { triggerMorph: false });
       if (bootData.verifyState === 'transform') {
@@ -2644,21 +2919,42 @@
         updateFormChrome();
         say('星光跃迁换装中！切换 Codex 形态 ⚡✨', 5000);
       } else {
-        setState(bootData.verifyState && STATE_KEYS.includes(bootData.verifyState)
+        const vState = bootData.verifyState && STATE_KEYS.includes(bootData.verifyState)
           ? bootData.verifyState
-          : (bootData.verifyForm === 'codex' ? 'thinking' : 'idle'), { persist: false });
+          : (bootData.verifyForm === 'codex' ? 'thinking' : getRestingMood());
+        setState(vState, { persist: false });
         say(bootData.verifyForm === 'codex'
           ? 'Codex 形态就绪！4 种工作状态已导入 ⚡'
-          : `${STATE_KEYS.length} 态满血哈基米上线啦！✦`, 5000);
+          : (vState === 'tokenOut' && quotaAlertActive
+            ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons)
+            : `${STATE_KEYS.length} 态满血哈基米上线啦！✦`), 5000);
       }
+    } else if (bootData.verifyQuota) {
+      setForm('antigravity', { triggerMorph: false });
+      const vState = bootData.verifyState && STATE_KEYS.includes(bootData.verifyState)
+        ? bootData.verifyState
+        : getRestingMood();
+      setState(vState, { persist: false });
+      say(vState === 'tokenOut' && quotaAlertActive
+        ? quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons)
+        : `AG 额度已同步：5h ${quotaHelper.formatQuotaPercent(quotaInfo.fiveHourPct)} · 周 ${quotaHelper.formatQuotaPercent(quotaInfo.weeklyPct)} ✦`, 5000);
     } else {
       if (sourceMode === 'codex' || sourceMode === 'antigravity') {
         setForm(sourceMode, { triggerMorph: false });
       }
       if (bootData.liveState) handleLiveState(bootData.liveState, { allowMorph: false });
-      say(activeForm === 'codex'
-        ? 'Codex 形态已接入！随时联动状态 ⚡'
-        : `${STATE_KEYS.length} 态满血哈基米上线啦！快点新动作按钮试试喵~ ✦`, 3600);
+      if (quotaAlertActive && sourceMode !== 'codex' && !ACTIVE_BUSY_MOODS.has(currentState) && currentState !== 'done') {
+        setForm('antigravity', { triggerMorph: false });
+        setState('tokenOut', { persist: false });
+        say(quotaHelper.buildLowQuotaSpeech(quotaInfo, quotaAlertReasons), 4600);
+      } else if (!ACTIVE_BUSY_MOODS.has(currentState) && currentState !== 'done') {
+        const quotaGreeting = quotaInfo.available
+          ? `（5h ${quotaHelper.formatQuotaPercent(quotaInfo.fiveHourPct)} · 周 ${quotaHelper.formatQuotaPercent(quotaInfo.weeklyPct)}）`
+          : '';
+        say(activeForm === 'codex'
+          ? 'Codex 形态已接入！随时联动状态 ⚡'
+          : `${STATE_KEYS.length} 态满血哈基米上线啦${quotaGreeting} ✦`, 3600);
+      }
     }
     requestAnimationFrame(mainAnimLoop);
   }

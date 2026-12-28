@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const STATE_DIR = 'D:\\Tools\\ag-hajimi-theme\\state';
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const STATE_DIR = process.env.HAJIMI_STATE_DIR?.trim() || path.join(REPO_ROOT, 'state');
 const CODEX_STATE_PATH = path.join(STATE_DIR, 'codex_live_state.json');
 const HOOK_LOG_PATH = path.join(STATE_DIR, 'codex_hook.log');
 const MAX_LOG_BYTES = 65536;

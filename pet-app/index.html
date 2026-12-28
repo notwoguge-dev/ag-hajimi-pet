@@ -140,6 +140,15 @@
       box-shadow: 4px 4px 0 #FF4DA6, 0 0 24px rgba(255, 77, 166, 0.52);
     }
 
+    .app-frame.quota-low-alert {
+      border-color: #FF4DA6;
+      animation: quotaLowGlow 1.5s ease-in-out infinite;
+    }
+    @keyframes quotaLowGlow {
+      0%, 100% { box-shadow: 4px 4px 0 var(--shadow), 0 0 14px rgba(255, 77, 166, 0.36); }
+      50% { box-shadow: 4px 4px 0 #FF4DA6, 0 0 24px rgba(103, 232, 249, 0.50); }
+    }
+
     .app-frame.approval-alert {
       border-color: #FFC845;
       animation: approvalGlow 1.15s ease-in-out infinite;
@@ -273,7 +282,70 @@
 
     /* Dual status bar card */
     .bars-card { padding: 6px 10px; display: flex; flex-direction: column; gap: 5px; }
-    .bar-head { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; font-weight: 800; margin-bottom: 2px; }
+    .quota-row { cursor: pointer; border-radius: 8px; transition: opacity 0.15s ease; }
+    .quota-row:hover { opacity: 0.94; }
+    .bar-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; font-weight: 800; margin-bottom: 2px; }
+    .bar-title-group { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+    .quota-group-badge {
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 9px;
+      font-weight: 800;
+      background: rgba(167, 139, 250, 0.18);
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    .quota-dismissed-badge {
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 9px;
+      font-weight: 900;
+      background: #FFF6D6;
+      border: 1px solid #F59E0B;
+      color: #92400E;
+      white-space: nowrap;
+    }
+    .quota-readout { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .quota-chip {
+      font-size: 10px;
+      font-weight: 900;
+      padding: 0.5px 5px;
+      border-radius: 999px;
+      background: var(--inner-bg);
+      border: 1.5px solid rgba(167, 139, 250, 0.45);
+      color: #67E8F9;
+      white-space: nowrap;
+    }
+    html[data-theme="pastel"] .quota-chip { color: #5B21B6; }
+    .quota-chip.quota-chip-warn { color: #F59E0B; border-color: #F59E0B; }
+    .quota-chip.quota-chip-low {
+      background: #FF4DA6;
+      color: #FFFFFF !important;
+      border-color: #2D1B54;
+      animation: tempPulse 0.65s ease-in-out infinite;
+    }
+    .quota-dual-tracks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .quota-mini-bar { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .quota-mini-tag { font-size: 9px; font-weight: 900; color: var(--ink-muted); flex-shrink: 0; width: 14px; text-align: right; }
+    .quota-mini-track {
+      flex: 1;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--inner-bg);
+      border: 2px solid var(--border);
+      padding: 1.5px;
+      overflow: hidden;
+    }
+    .quota-mini-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.25s ease;
+      background: linear-gradient(90deg, #67E8F9, #A78BFA);
+    }
+    .quota-mini-fill.fill-weekly { background: linear-gradient(90deg, #A78BFA, #FF85C0); }
+    .quota-mini-fill.fill-warn { background: linear-gradient(90deg, #FFC845, #F59E0B); }
+    .quota-mini-fill.fill-low { background: #FF4DA6; animation: tempPulse 0.55s ease-in-out infinite; }
     .token-val { font-weight: 800; color: #FF4DA6; }
     .temp-val { font-weight: 800; color: #38BDF8; }
     .token-track { height: 12px; border-radius: 999px; background: var(--inner-bg); border: 2px solid var(--border); padding: 1.5px; display: flex; gap: 2px; }
@@ -557,10 +629,17 @@
       z-index: 45;
     }
     .mini-view.hover-active .mini-status-pill,
-    .mini-status-pill.scale-flash {
+    .mini-status-pill.scale-flash,
+    .mini-status-pill.quota-low-alert {
       opacity: 0.94;
       transform: translateX(-50%) translateY(0);
     }
+    .mini-status-pill.quota-low-alert {
+      border-color: #FF4DA6;
+      box-shadow: 2px 2px 0 var(--shadow), 0 0 12px rgba(255, 77, 166, 0.55);
+    }
+    .mini-quota-warn { color: #F59E0B; }
+    .mini-quota-low { color: #FF4DA6; font-weight: 900; animation: tempPulse 0.65s ease-in-out infinite; }
     .mini-stat-sep { opacity: 0.45; }
     .mini-stat-scale { color: #FFC845; }
 
@@ -742,12 +821,28 @@
 
       <!-- 2. Dual Status Bars Card -->
       <section class="q-card bars-card">
-        <div>
+        <div id="quota-row" class="quota-row" title="点击刷新 Antigravity 额度">
           <div class="bar-head">
-            <span>🔋 Token 能量</span>
-            <span id="token-text" class="font-mono-code token-val">85%</span>
+            <span class="bar-title-group">
+              <span id="quota-title-label">🔋 Token 能量</span>
+              <span id="quota-group-badge" class="quota-group-badge hidden"></span>
+              <span id="quota-dismissed-badge" class="quota-dismissed-badge hidden" title="已喂鲷鱼烧临时解除钱包空空状态">🐟已投喂</span>
+            </span>
+            <span id="quota-readout" class="quota-readout font-mono-code">
+              <span id="token-text" class="token-val">85%</span>
+            </span>
           </div>
           <div id="token-segments" class="token-track"></div>
+          <div id="quota-dual-tracks" class="quota-dual-tracks hidden">
+            <div class="quota-mini-bar">
+              <span class="quota-mini-tag font-mono-code">5h</span>
+              <div class="quota-mini-track"><div id="quota-5h-fill" class="quota-mini-fill" style="width:100%;"></div></div>
+            </div>
+            <div class="quota-mini-bar">
+              <span class="quota-mini-tag">周</span>
+              <div class="quota-mini-track"><div id="quota-weekly-fill" class="quota-mini-fill fill-weekly" style="width:100%;"></div></div>
+            </div>
+          </div>
         </div>
         <div>
           <div class="bar-head">
@@ -875,6 +970,7 @@
   <div id="toast-box"></div>
 
   <script src="./source-arbiter.js"></script>
+  <script src="./quota-state.js"></script>
   <script src="./file-feed-ui.js"></script>
   <script src="./renderer.js"></script>
 </body>

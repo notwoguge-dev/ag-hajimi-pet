@@ -7,10 +7,13 @@ __pycache__/
 **/__pycache__/
 *.py[cod]
 
-# Runtime state, logs & temp files
+# Local backups, runtime state, logs & temp files
+backup/
 state/
+plugin/state_target.json
 *.log
 *.tmp
+*.bak.*
 
 # OS & local shortcuts
 *.lnk

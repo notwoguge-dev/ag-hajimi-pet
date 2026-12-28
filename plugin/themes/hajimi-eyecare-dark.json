@@ -1,0 +1,62 @@
+{
+  "id": "hajimi-eyecare-dark",
+  "label": "哈基米 · 星穹护眼",
+  "mode": "dark",
+  "seeds": {
+    "background": "#11101C",
+    "foreground": "#E6E1F2",
+    "primary": "#B197FC",
+    "primaryForeground": "#100E1B",
+    "codeForeground": "#93E5F8",
+    "sidebar": "#151324",
+    "sidebarStrong": "#1B182E",
+    "card": "#1A182BF8",
+    "cardStrong": "#201D34",
+    "homeGlow": "#A78BFA26",
+    "border": "#A78BFA24",
+    "borderStrong": "#A78BFA66",
+    "cardBorder": "#A78BFA36",
+    "cardBorderStrong": "#A78BFA78",
+    "link": "#C4B5FD",
+    "success": "#4ADE80",
+    "warning": "#FDE08D",
+    "error": "#FDA4AF"
+  },
+  "syntax": {
+    "comment": "#8F87B3",
+    "keyword": "#F48FB1",
+    "function": "#81D4FA",
+    "string": "#FDE08D",
+    "number": "#F9A8D4",
+    "constant": "#DDA0FF",
+    "className": "#C4B5FD",
+    "property": "#B4BEFE",
+    "operator": "#F48FB1",
+    "punctuation": "#8B84AD",
+    "tag": "#F48FB1",
+    "attrName": "#FDE08D",
+    "attrValue": "#81D4FA",
+    "builtin": "#81D4FA",
+    "variable": "#E6E1F2",
+    "regex": "#4ADE80",
+    "inserted": "#4ADE80",
+    "deleted": "#FDA4AF"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/home-dark.svg",
+      "rendering": "auto",
+      "opacity": 1
+    },
+    "chat": {
+      "src": "assets/chat-eyecare-dark.svg",
+      "rendering": "auto",
+      "opacity": 1
+    },
+    "chatColumn": {
+      "src": "assets/col-eyecare-dark.svg",
+      "rendering": "auto",
+      "opacity": 1
+    }
+  }
+}

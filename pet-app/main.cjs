@@ -1,21 +1,28 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, nativeTheme } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const http = require('node:http');
 const arbiter = require('./source-arbiter.js');
+const quotaState = require('./quota-state.js');
 const { feedFiles } = require('./file-feed.cjs');
 const FEED_PREVIEW = process.argv.includes('--feed-preview');
 const FEED_DEV_LIVE = process.argv.includes('--feed-dev-live');
 const FEED_ISOLATED = FEED_PREVIEW || FEED_DEV_LIVE;
 if (FEED_ISOLATED) app.setPath('userData', path.join(app.getPath('temp'), FEED_PREVIEW ? 'hajimi-file-feed-preview' : 'hajimi-file-feed-live-test'));
 
-const STATE_DIR = FEED_ISOLATED ? path.join(app.getPath('userData'), 'state') : 'D:\\Tools\\ag-hajimi-theme\\state';
+const REPO_ROOT = path.resolve(__dirname, '..');
+const STATE_DIR = FEED_ISOLATED
+  ? path.join(app.getPath('userData'), 'state')
+  : (process.env.HAJIMI_STATE_DIR && process.env.HAJIMI_STATE_DIR.trim()
+      ? process.env.HAJIMI_STATE_DIR.trim()
+      : path.join(REPO_ROOT, 'state'));
 const PET_STATE_PATH = path.join(STATE_DIR, 'pet_state.json');
 const LIVE_STATE_PATH = path.join(STATE_DIR, 'live_state.json');
 const CODEX_LIVE_STATE_PATH = path.join(STATE_DIR, 'codex_live_state.json');
 const CONTROL_PATH = path.join(STATE_DIR, 'binder_control.json');
 const APP_START_MS = Date.now();
-const SPRITES_DIR = FEED_ISOLATED ? path.join(__dirname, '..', 'assets', 'sprites_512') : 'D:\\Tools\\ag-hajimi-theme\\assets\\sprites_512';
-const FORMS_DIR = FEED_ISOLATED ? path.join(__dirname, '..', 'assets', 'forms') : 'D:\\Tools\\ag-hajimi-theme\\assets\\forms';
+const SPRITES_DIR = path.join(REPO_ROOT, 'assets', 'sprites_512');
+const FORMS_DIR = path.join(REPO_ROOT, 'assets', 'forms');
 const ICON_PATH = path.join(__dirname, 'icon.png');
 const LOG_PATH = path.join(STATE_DIR, 'pet_launch.log');
 
@@ -87,10 +94,12 @@ function getArgValue(prefix) {
 const VERIFY_CAPTURE_PATH = getArgValue('--verify-capture=');
 const VERIFY_FORM = getArgValue('--verify-form=');
 const VERIFY_STATE = getArgValue('--verify-state=');
+const VERIFY_QUOTA = getArgValue('--verify-quota=');
 const VERIFY_MINI = process.argv.includes('--verify-mini');
 const VERIFY_FULL = process.argv.includes('--verify-full');
 const VERIFY_HOVER = process.argv.includes('--verify-hover');
 const VERIFY_SCALE = getArgValue('--verify-scale=');
+const MONITOR_PORT = Number(process.env.ANTIGRAVITY_MONITOR_PORT || 4599);
 
 const FULL_W = 524;
 const FULL_H = 442;
@@ -114,6 +123,7 @@ const DEFAULT_STATE = {
   miniMode: false,
   miniScale: 1.0,
   manualLockUntil: 0,
+  quotaDismissal: null,
   x: null,
   y: null,
   savedAt: 0,
@@ -242,6 +252,12 @@ let liveSources = { antigravity: null, codex: null };
 let lastControlMtime = 0;
 let lastControlTs = APP_START_MS;
 let liveWatchTimer = null;
+let quotaWatchTimer = null;
+let quotaFetchInFlight = false;
+let latestQuota = VERIFY_QUOTA
+  ? quotaState.createMockQuotaInfo(VERIFY_QUOTA)
+  : quotaState.emptyQuotaInfo('starting');
+let lastQuotaSig = '';
 let hideNotified = false;
 
 function readJsonSafe(filePath, fallback) {
@@ -374,6 +390,7 @@ function savePetPatch(patch) {
       'miniMode',
       'miniScale',
       'manualLockUntil',
+      'quotaDismissal',
       'x',
       'y',
     ]) {
@@ -572,6 +589,122 @@ function broadcastFormsUpdated() {
   return forms;
 }
 
+function formatQuotaMenuLabel() {
+  if (!latestQuota || !latestQuota.available) {
+    return '🔋 AG 额度：未连接 Monitor (127.0.0.1:4599)';
+  }
+  const s5 = quotaState.formatQuotaPercent(latestQuota.fiveHourPct);
+  const sw = quotaState.formatQuotaPercent(latestQuota.weeklyPct);
+  const grp = latestQuota.shortGroupLabel ? ` · ${latestQuota.shortGroupLabel}` : '';
+  const icon = latestQuota.isLow ? '⚠️' : '🔋';
+  return `${icon} AG 额度：5h ${s5} · 周 ${sw}${grp}`;
+}
+
+function updateTrayTooltip() {
+  if (!tray || tray.isDestroyed()) return;
+  if (!latestQuota || !latestQuota.available) {
+    tray.setToolTip('哈基米 · 星穹幻梦桌宠 v3.4');
+    return;
+  }
+  const s5 = quotaState.formatQuotaPercent(latestQuota.fiveHourPct);
+  const sw = quotaState.formatQuotaPercent(latestQuota.weeklyPct);
+  const prefix = latestQuota.isLow ? '⚠️ 钱包空空 · ' : '';
+  tray.setToolTip(`哈基米桌宠 · ${prefix}5h ${s5} · 周 ${sw}`);
+}
+
+function isQuotaAlertActiveForMenu(st) {
+  if (!latestQuota || !latestQuota.available || !latestQuota.isLow) return false;
+  const res = quotaState.reconcileQuotaAlert(st?.quotaDismissal, latestQuota);
+  return Boolean(res.active);
+}
+
+function fetchAntigravityQuota(timeoutMs = 1800) {
+  if (VERIFY_QUOTA) {
+    return Promise.resolve(quotaState.createMockQuotaInfo(VERIFY_QUOTA));
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const req = http.get(
+      {
+        hostname: '127.0.0.1',
+        port: MONITOR_PORT,
+        path: '/api/snapshot',
+        headers: { Host: `127.0.0.1:${MONITOR_PORT}` },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          finish(quotaState.emptyQuotaInfo(`http-${res.statusCode}`));
+          return;
+        }
+        const chunks = [];
+        let total = 0;
+        const maxBytes = 1024 * 1024;
+        res.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > maxBytes) {
+            res.destroy();
+            finish(quotaState.emptyQuotaInfo('payload-too-large'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            finish(quotaState.extractQuotaFromSnapshot(parsed?.snapshot ?? null, Date.now()));
+          } catch {
+            finish(quotaState.emptyQuotaInfo('parse-error'));
+          }
+        });
+        res.on('error', () => finish(quotaState.emptyQuotaInfo('read-error')));
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      finish(quotaState.emptyQuotaInfo('timeout'));
+    });
+    req.on('error', () => finish(quotaState.emptyQuotaInfo('offline')));
+  });
+}
+
+async function pollQuotaOnce({ forceSend = false, timeoutMs = 1800 } = {}) {
+  if (quotaFetchInFlight && !forceSend) return latestQuota;
+  quotaFetchInFlight = true;
+  try {
+    const next = await fetchAntigravityQuota(timeoutMs);
+    latestQuota = next;
+    const sig = quotaState.quotaSignature(next);
+    if (forceSend || sig !== lastQuotaSig) {
+      lastQuotaSig = sig;
+      if (mainWin && !mainWin.isDestroyed()) {
+        mainWin.webContents.send('hajimi:quota-state', latestQuota);
+      }
+      updateTrayTooltip();
+      buildTrayMenu();
+    }
+    return latestQuota;
+  } finally {
+    quotaFetchInFlight = false;
+  }
+}
+
+function startQuotaWatcher() {
+  clearInterval(quotaWatchTimer);
+  void pollQuotaOnce({ forceSend: false });
+  if (VERIFY_QUOTA) return;
+  quotaWatchTimer = setInterval(() => {
+    if (!mainWin || mainWin.isDestroyed()) return;
+    void pollQuotaOnce({ forceSend: false });
+  }, 5000);
+}
+
 function buildTrayMenu() {
   if (!tray) return;
   const st = loadPetState();
@@ -579,6 +712,11 @@ function buildTrayMenu() {
   const srcMode = normalizeSourceMode(st.sourceMode);
   const sys = getSystemTheme();
   const menu = Menu.buildFromTemplate([
+    {
+      label: formatQuotaMenuLabel(),
+      enabled: false,
+    },
+    { type: 'separator' },
     {
       label: mainWin && mainWin.isVisible() ? '隐藏到托盘' : '显示哈基米桌宠',
       click: () => toggleVisibility(),
@@ -691,6 +829,7 @@ function quitGracefully(reason) {
   appendLog(`graceful quit requested (${reason || 'manual'})`);
   isQuitting = true;
   clearInterval(liveWatchTimer);
+  clearInterval(quotaWatchTimer);
   clearInterval(miniHitPollTimer);
   miniHitPollTimer = null;
   try {
@@ -782,8 +921,14 @@ function showMiniContextMenu() {
     { label: '1.20x (稍大)', value: 1.2 },
     { label: '1.40x (超大)', value: 1.4 },
   ];
+  const alertActive = isQuotaAlertActiveForMenu(st);
+  const fishLabel = alertActive
+    ? '🐟 喂鲷鱼烧（解除钱包空空状态）'
+    : (latestQuota && latestQuota.available ? '🐟 喂鲷鱼烧（互动投喂）' : '🐟 喂鲷鱼烧 (+35% Token)');
   const menu = Menu.buildFromTemplate([
-    { label: '🐟 喂鲷鱼烧 (+35% Token)', click: () => sendCommand({ type: 'toy', value: 'fish' }) },
+    { label: formatQuotaMenuLabel(), enabled: false },
+    { type: 'separator' },
+    { label: fishLabel, click: () => sendCommand({ type: 'toy', value: 'fish' }) },
     { label: '🪙 喂星币 (+50% Token)', click: () => sendCommand({ type: 'toy', value: 'coin' }) },
     { label: '❄️ 散热扇降温', click: () => sendCommand({ type: 'toy', value: 'cool' }) },
     { label: '⚡ 超频咖啡', click: () => sendCommand({ type: 'toy', value: 'overclock' }) },
@@ -1149,7 +1294,7 @@ function createTray() {
   try {
     const icon = nativeImage.createFromPath(ICON_PATH);
     tray = new Tray(icon.isEmpty() ? undefined : icon.resize({ width: 16, height: 16 }));
-    tray.setToolTip('哈基米 · 星穹幻梦桌宠 v3.4');
+    updateTrayTooltip();
     tray.on('click', () => toggleVisibility());
     buildTrayMenu();
   } catch (err) {
@@ -1184,12 +1329,18 @@ ipcMain.handle('hajimi:feed-files', async (event, files, source) => {
   } finally { feedingFiles = false; }
 });
 
-ipcMain.handle('hajimi:get-bootstrap', () => {
+ipcMain.handle('hajimi:get-bootstrap', async () => {
   const petState = loadPetState();
   const ag = normalizeLivePayload(readJsonSafe(LIVE_STATE_PATH, null), 'antigravity');
   const cx = normalizeLivePayload(readJsonSafe(CODEX_LIVE_STATE_PATH, null), 'codex');
   liveSources = { antigravity: ag, codex: cx };
   const forms = loadFormsBundle();
+  if (!VERIFY_QUOTA && (!latestQuota || latestQuota.reason === 'starting')) {
+    latestQuota = await fetchAntigravityQuota(900);
+    lastQuotaSig = quotaState.quotaSignature(latestQuota);
+    updateTrayTooltip();
+    buildTrayMenu();
+  }
   return {
     petState: {
       ...petState,
@@ -1199,10 +1350,12 @@ ipcMain.handle('hajimi:get-bootstrap', () => {
     systemTheme: getSystemTheme(),
     liveState: getLatestLiveState(liveSources, normalizeSourceMode(petState.sourceMode)),
     liveSources,
+    quotaState: latestQuota,
     assets: forms.antigravity.assets,
     forms,
     verifyForm: VERIFY_FORM || null,
     verifyState: VERIFY_STATE || null,
+    verifyQuota: VERIFY_QUOTA || null,
     verifyHover: VERIFY_HOVER,
     alwaysOnTop: petState.alwaysOnTop !== false,
     miniMode: isMini,
@@ -1210,9 +1363,11 @@ ipcMain.handle('hajimi:get-bootstrap', () => {
   };
 });
 
+ipcMain.handle('hajimi:refresh-quota', async () => pollQuotaOnce({ forceSend: true }));
+
 ipcMain.handle('hajimi:save-state', (_e, patch) => {
   const saved = savePetPatch(patch);
-  if (patch && (patch.theme !== undefined || patch.sourceMode !== undefined)) buildTrayMenu();
+  if (patch && (patch.theme !== undefined || patch.sourceMode !== undefined || patch.quotaDismissal !== undefined)) buildTrayMenu();
   return saved;
 });
 ipcMain.handle('hajimi:set-source-mode', (_e, mode) => setSourceMode(mode));
@@ -1344,7 +1499,10 @@ if (!gotLock) {
     createWindow();
     if (!VERIFY_CAPTURE_PATH) {
       createTray();
-      if (!FEED_ISOLATED) startLiveStateWatcher();
+      if (!FEED_ISOLATED) {
+        startLiveStateWatcher();
+        startQuotaWatcher();
+      }
     }
     nativeTheme.on('updated', () => {
       const sys = getSystemTheme();
@@ -1358,6 +1516,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     isQuitting = true;
     clearInterval(liveWatchTimer);
+    clearInterval(quotaWatchTimer);
     clearInterval(miniHitPollTimer);
     miniHitPollTimer = null;
     try {

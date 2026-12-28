@@ -1,0 +1,17 @@
+{
+  "name": "hajimi-starry-theme",
+  "displayName": "哈基米 · 像素星穹",
+  "description": "哈基米星穹主题插件 v4.0：完整配对「星穹幻梦 · 晨曦（浅色）/ 星夜（深色）」60 FPS 原生 SMIL 动态首页与对话背景（支持跟随系统自动切换），提供氛围版与护眼版两套预设，并附带 Hooks 联动独立悬浮桌宠与哈基米聊天表情系统。",
+  "version": "4.0.0",
+  "author": {
+    "name": "notwoguge-dev",
+    "url": "https://github.com/notwoguge-dev"
+  },
+  "repository": "https://github.com/notwoguge-dev/ag-hajimi-pet",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "切换到哈基米 · 星穹护眼主题怎么调？",
+    "把独立悬浮哈基米桌宠切回跟随系统主题",
+    "启动我的独立悬浮哈基米桌宠"
+  ]
+}

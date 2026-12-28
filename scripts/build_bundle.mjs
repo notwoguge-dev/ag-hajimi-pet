@@ -1,12 +1,14 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 
-const WORK_DIR = 'D:\\Tools\\ag-hajimi-theme';
+const WORK_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SPRITES_512 = path.join(WORK_DIR, 'assets', 'sprites_512');
 const SRC_DIR = path.join(WORK_DIR, 'src');
 const DIST_DIR = path.join(WORK_DIR, 'dist');
-const PLUGIN_SERVER_DIR = 'C:\\Users\\yanglin\\.gemini\\config\\plugins\\hajimi-starry-theme\\server';
+const PLUGIN_SERVER_DIR = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'hajimi-starry-theme', 'server');
 
 fs.mkdirSync(DIST_DIR, { recursive: true });
 fs.mkdirSync(PLUGIN_SERVER_DIR, { recursive: true });
